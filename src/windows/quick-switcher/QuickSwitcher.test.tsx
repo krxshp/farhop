@@ -416,6 +416,91 @@ describe("QuickSwitcher", () => {
     });
   });
 
+  it("hides Copy SSH actions when an RDP-only machine has no SSH target", async () => {
+    const input = await renderSwitcher();
+    fireEvent.change(input, { target: { value: "workstation" } });
+    expect(await screen.findByText("workstation")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "k", ctrlKey: true });
+    expect(await screen.findByText("Copy Address")).toBeInTheDocument();
+    expect(screen.queryByText("Copy SSH Command")).not.toBeInTheDocument();
+    expect(screen.queryByText("Copy SSH 100.64.0.10")).not.toBeInTheDocument();
+  });
+
+  it("hides Copy SSH rows for a multi-address RDP-only machine", async () => {
+    await upsertDevice({
+      id: "dev-workstation",
+      nickname: "workstation",
+      display_name: "workstation",
+      os_hint: "windows",
+      default_protocol: "rdp",
+      pinned: true,
+      hidden: false,
+      mac_address: null,
+      wol_broadcast: null,
+      notes: null,
+      endpoints: [
+        {
+          id: "dev-workstation-rdp",
+          device_id: "dev-workstation",
+          protocol: "rdp",
+          host: "100.64.0.10",
+          port: 3389,
+          username: null,
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: null,
+          source: "tailscale",
+          source_key: "node-workstation",
+          is_primary: true,
+        },
+        {
+          id: "dev-workstation-rdp-lan",
+          device_id: "dev-workstation",
+          protocol: "rdp",
+          host: "192.0.2.10",
+          port: 3389,
+          username: null,
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: null,
+          source: "mdns",
+          source_key: "workstation.local",
+          is_primary: false,
+        },
+      ],
+      tags: ["lab"],
+      online_status: "online",
+      ip_addresses: ["100.64.0.10", "192.0.2.10"],
+      created_at: 1,
+      updated_at: 1,
+    });
+    dispatchMockAppEvent("farhop://devices-updated", await listDevices());
+
+    const input = await renderSwitcher();
+    fireEvent.change(input, { target: { value: "workstation" } });
+    expect(await screen.findByText("workstation")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "k", ctrlKey: true });
+    expect(await screen.findByText("Copy 100.64.0.10")).toBeInTheDocument();
+    expect(screen.getByText("Copy 192.0.2.10")).toBeInTheDocument();
+    expect(screen.queryByText("Copy SSH Command")).not.toBeInTheDocument();
+    expect(screen.queryByText("Copy SSH 100.64.0.10")).not.toBeInTheDocument();
+    expect(screen.queryByText("Copy SSH 192.0.2.10")).not.toBeInTheDocument();
+  });
+
+  it("hides Copy SSH Command when a VNC-only machine has no SSH target", async () => {
+    const input = await renderSwitcher();
+    fireEvent.change(input, { target: { value: "mac-studio" } });
+    expect(await screen.findByText("mac-studio")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "k", ctrlKey: true });
+    expect(await screen.findByText("Copy Address")).toBeInTheDocument();
+    expect(screen.queryByText("Copy SSH Command")).not.toBeInTheDocument();
+    expect(screen.queryByText("Copy SSH 192.0.2.25")).not.toBeInTheDocument();
+  });
+
   it("sends Wake-on-LAN when a MAC address is present", async () => {
     const devices = await listDevices();
     const workstation = devices.find((item) => item.id === "dev-workstation");
