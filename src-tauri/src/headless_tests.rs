@@ -181,9 +181,45 @@ fn dry_run_launch_records_recent_without_requiring_a_client() {
         LaunchPlan::Command { .. } | LaunchPlan::OpenUri { .. } | LaunchPlan::OpenFile { .. }
     ));
     let recents = state.storage.list_recents(10).unwrap();
+    let snapshot = state.snapshot().unwrap();
     std::env::remove_var(DRY_RUN_ENV);
     assert_eq!(recents.len(), 1);
     assert_eq!(recents[0].label, "homelab-vm");
+    assert_eq!(snapshot.recents[0].label, "homelab-vm");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn snapshot_recents_include_lab_jump_and_direct_address_launches() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    state
+        .storage
+        .upsert_device(&sample_device(
+            "dev-lab-jump",
+            "lab-jump",
+            "192.0.2.10",
+            false,
+        ))
+        .unwrap();
+    state.rebuild_from_storage().unwrap();
+    state
+        .launch_device("dev-lab-jump", Some("ssh"), None)
+        .unwrap();
+    state
+        .launch_direct_query("192.0.2.10", Some("ssh"))
+        .unwrap();
+    let snapshot = state.snapshot().unwrap();
+    std::env::remove_var(DRY_RUN_ENV);
+    assert!(snapshot
+        .recents
+        .iter()
+        .any(|recent| recent.label == "lab-jump"));
+    assert!(snapshot
+        .recents
+        .iter()
+        .any(|recent| recent.label == "192.0.2.10"));
     let _ = std::fs::remove_dir_all(dir);
 }
 
