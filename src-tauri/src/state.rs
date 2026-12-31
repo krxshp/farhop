@@ -26,7 +26,7 @@ use farhop_core::secrets::{KeyringSecretStore, SecretStore, TAILSCALE_API_TOKEN_
 use farhop_core::status::{probe_single_host_ports, StatusChecker, StatusQuery};
 use farhop_core::storage::{ImportMode, Storage};
 use farhop_core::tailscale_api::{
-    discover_tailscale_api, ReqwestTailscaleApiClient, TailscaleApiConfig,
+    discover_tailscale_api, ReqwestTailscaleApiClient, TailscaleApiConfig, TailscaleApiHttpClient,
 };
 use farhop_core::tailscale_cli::{default_port_for_protocol, discover_tailscale_cli};
 use farhop_core::wol::{send_magic_packet, wait_until_online};
@@ -87,6 +87,7 @@ pub struct AppState {
     pub split_rules: Mutex<Vec<SplitRule>>,
     pub hotkey_error: Mutex<Option<String>>,
     mdns_on_update: Mutex<Option<MdnsUpdateHandler>>,
+    tailscale_api_http: Mutex<Option<Box<dyn TailscaleApiHttpClient>>>,
 }
 
 impl AppState {
@@ -117,6 +118,7 @@ impl AppState {
             split_rules: Mutex::new(split_rules),
             hotkey_error: Mutex::new(None),
             mdns_on_update: Mutex::new(None),
+            tailscale_api_http: Mutex::new(None),
         };
         state.rebuild_from_storage()?;
         Ok(state)
@@ -414,11 +416,12 @@ impl AppState {
             tailnet: settings.tailscale_tailnet.clone(),
             show_mobile_peers: settings.show_mobile_peers,
         };
+        let store = SecretStoreRef(self.secrets.as_ref());
+        if let Some(client) = lock(&self.tailscale_api_http).as_ref() {
+            return discover_tailscale_api(&config, &store, client.as_ref());
+        }
         match ReqwestTailscaleApiClient::new() {
-            Ok(client) => {
-                let store = SecretStoreRef(self.secrets.as_ref());
-                discover_tailscale_api(&config, &store, &client)
-            }
+            Ok(client) => discover_tailscale_api(&config, &store, &client),
             Err(_) => (
                 Vec::new(),
                 ProviderStatus {
@@ -431,6 +434,12 @@ impl AppState {
                 },
             ),
         }
+    }
+
+    /// Replaces the Tailscale API HTTP client. Used by headless tests.
+    #[cfg(test)]
+    pub fn set_tailscale_api_http_client_for_tests(&self, client: Box<dyn TailscaleApiHttpClient>) {
+        *lock(&self.tailscale_api_http) = Some(client);
     }
 
     /// Plans and optionally executes a device launch, then records a recent.
@@ -819,6 +828,16 @@ impl AppState {
         next: &AppSettings,
     ) -> Result<bool, String> {
         if !settings_need_inventory_refresh(previous, next) {
+            return Ok(false);
+        }
+        self.refresh_all().await?;
+        Ok(true)
+    }
+
+    /// Refreshes inventory after a Tailscale API token change when API discovery is on.
+    pub async fn refresh_inventory_after_tailscale_token_change(&self) -> Result<bool, String> {
+        let settings = self.settings()?;
+        if !settings.tailscale_api_enabled {
             return Ok(false);
         }
         self.refresh_all().await?;
