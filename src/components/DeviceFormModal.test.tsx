@@ -4,8 +4,35 @@ import { listDevices, resetMockBackend } from "../lib/ipc";
 import type { Device, RecentLaunch } from "../lib/types";
 import DeviceFormModal from "./DeviceFormModal";
 
+type NodeFs = {
+  mkdtempSync: (prefix: string) => string;
+  mkdirSync: (path: string) => void;
+  writeFileSync: (path: string, data: string, encoding: string) => void;
+  rmSync: (
+    path: string,
+    options: { recursive: boolean; force: boolean },
+  ) => void;
+};
+
+function nodeBuiltin<T>(id: string): T {
+  const runtime = globalThis as typeof globalThis & {
+    process: { getBuiltinModule: (moduleId: string) => T };
+  };
+  return runtime.process.getBuiltinModule(id);
+}
+
+const tempDirs: string[] = [];
+const fs = nodeBuiltin<NodeFs>("node:fs");
+const tmpdir = nodeBuiltin<{ tmpdir: () => string }>("node:os").tmpdir();
+
 afterEach(() => {
   resetMockBackend();
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
 });
 
 const discovered: Device = {
@@ -190,6 +217,45 @@ describe("DeviceFormModal", () => {
     expect(screen.getByLabelText("Display Name")).toHaveValue("Studio Mac");
     expect(screen.getByLabelText("VNC Host")).toHaveValue("192.0.2.25");
     expect(screen.getByLabelText("VNC Username")).toHaveValue("");
+  });
+
+  it("pre-fills Save as Device from a legacy RDP recent generated file", () => {
+    const dir = fs.mkdtempSync(`${tmpdir.replace(/\\/g, "/")}/farhop-rdp-`);
+    tempDirs.push(dir);
+    const cacheDir = `${dir.replace(/\\/g, "/")}/rdp-cache`;
+    fs.mkdirSync(cacheDir);
+    const generated = `${cacheDir}/office-pc.rdp`;
+    fs.writeFileSync(
+      generated,
+      "full address:s:192.0.2.10\r\nusername:s:alex\r\nprompt for credentials:i:1\r\n",
+      "utf8",
+    );
+    const legacyRdp: RecentLaunch = {
+      id: "recent-legacy-rdp",
+      device_id: null,
+      label: "Office PC",
+      protocol: "rdp",
+      target_key: "rdp:192.0.2.10",
+      payload_json: JSON.stringify({
+        kind: "command",
+        program: "mstsc.exe",
+        args: [generated],
+        generated_rdp_file: generated,
+      }),
+      launched_at: 3,
+    };
+    render(
+      <DeviceFormModal
+        mode="add"
+        seed={legacyRdp}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Display Name")).toHaveValue("Office PC");
+    expect(screen.getByLabelText("RDP Host")).toHaveValue("192.0.2.10");
+    expect(screen.getByLabelText("RDP Port")).toHaveValue("3389");
+    expect(screen.getByLabelText("RDP Username")).toHaveValue("alex");
   });
 
   it("shows a non-blocking secret warning for custom URLs", () => {

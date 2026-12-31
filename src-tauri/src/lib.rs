@@ -26,6 +26,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::ping,
+            commands::read_generated_rdp_fields,
             commands::get_snapshot,
             commands::list_devices,
             commands::upsert_device,
