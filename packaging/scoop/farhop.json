@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ScoopInstaller/Scoop/master/schema.json",
+  "##": [
+    "Draft Scoop manifest. Do not publish until Krish approves v0.1.0.",
+    "The 64bit hash is a placeholder of 64 zeros.",
+    "Update hashes with: node packaging/update-checksums.mjs --sums SHA256SUMS.txt --version 0.1.0",
+    "Dry-run with: node packaging/update-checksums.mjs --sums SHA256SUMS.txt --version 0.1.0 --check"
+  ],
+  "version": "0.1.0",
+  "description": "Find and open remote machines over Tailscale and the local network",
+  "homepage": "https://github.com/krxshp/farhop",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/krxshp/farhop/releases/download/v0.1.0/Farhop_0.1.0_x64-setup.exe",
+      "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  },
+  "installer": {
+    "args": ["/S"]
+  },
+  "checkver": {
+    "github": "https://github.com/krxshp/farhop"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/krxshp/farhop/releases/download/v$version/Farhop_$version_x64-setup.exe"
+      }
+    }
+  }
+}
