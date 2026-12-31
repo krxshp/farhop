@@ -212,6 +212,9 @@ pnpm format:check
 
 On Windows, use `pnpm.cmd` if `pnpm` is not on `PATH`.
 
+Release signing, notarization, and updater secrets are documented in
+[docs/signing-and-releases.md](docs/signing-and-releases.md).
+
 ## License
 
 [MIT](LICENSE)

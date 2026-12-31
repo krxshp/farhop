@@ -12,6 +12,7 @@ use crate::state::{
     DetectedClient, PortProbeResult,
 };
 use crate::tray;
+use crate::updater::{self, UpdateCheckResult};
 use crate::windows;
 
 #[derive(Debug, Clone, Serialize)]
@@ -286,6 +287,24 @@ pub fn hide_quick_switcher(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn show_main_window(app: AppHandle, section: Option<String>) -> Result<(), String> {
     windows::show_main_window(&app, section.as_deref())
+}
+
+#[tauri::command]
+pub async fn check_for_updates(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    manual: Option<bool>,
+) -> Result<UpdateCheckResult, String> {
+    let settings = state.settings()?;
+    Ok(
+        updater::check_for_updates(&app, settings.auto_update_enabled, manual.unwrap_or(true))
+            .await,
+    )
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<UpdateCheckResult, String> {
+    Ok(updater::install_update(&app).await)
 }
 
 fn persist_cached_flag(

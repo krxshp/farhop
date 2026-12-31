@@ -129,33 +129,197 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Build unsigned draft artifacts
+      - name: Note macOS signing status
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APPLE_CERTIFICATE}" ]; then
+            echo "APPLE_CERTIFICATE is not set. Skipping Apple Developer ID signing."
+            echo "macOS artifacts will use ad-hoc signing so unsigned pre-release builds still work."
+          else
+            echo "APPLE_CERTIFICATE is set. Developer ID Application signing will run."
+          fi
+          if [ -z "${APPLE_ID}" ] || [ -z "${APPLE_PASSWORD}" ] || [ -z "${APPLE_TEAM_ID}" ]; then
+            echo "APPLE_ID, APPLE_PASSWORD, or APPLE_TEAM_ID is not set. Skipping notarytool notarization."
+          else
+            echo "Apple notarization secrets are set. Tauri will submit the signed app with notarytool."
+          fi
+
+      - name: Prepare Windows Authenticode signing
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_SIGN_CERTIFICATE: ${{ secrets.WINDOWS_SIGN_CERTIFICATE }}
+          WINDOWS_SIGN_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGN_CERTIFICATE_PASSWORD }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          AZURE_SIGNING_CLIENT_ID: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
+          AZURE_SIGNING_TENANT_ID: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
+          AZURE_SIGNING_CLIENT_SECRET: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_CERT_PROFILE: ${{ secrets.AZURE_SIGNING_CERT_PROFILE }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          $pfx = $env:WINDOWS_SIGN_CERTIFICATE
+          if (-not $pfx) { $pfx = $env:WINDOWS_CERTIFICATE }
+          $password = $env:WINDOWS_SIGN_CERTIFICATE_PASSWORD
+          if (-not $password) { $password = $env:WINDOWS_CERTIFICATE_PASSWORD }
+          $azureReady = $env:AZURE_SIGNING_CLIENT_ID -and $env:AZURE_SIGNING_TENANT_ID -and $env:AZURE_SIGNING_CLIENT_SECRET -and $env:AZURE_SIGNING_ENDPOINT -and $env:AZURE_SIGNING_ACCOUNT -and $env:AZURE_SIGNING_CERT_PROFILE
+          function Write-GitHubEnv([string]$Line) {
+            [System.IO.File]::AppendAllText($env:GITHUB_ENV, "$Line`n")
+          }
+          if ($pfx -and $password) {
+            Write-Host "Windows PFX certificate secret is set. Importing it for Authenticode signing."
+            $certDir = Join-Path $env:RUNNER_TEMP "farhop-windows-cert"
+            New-Item -ItemType Directory -Force -Path $certDir | Out-Null
+            $pfxPath = Join-Path $certDir "certificate.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($pfx))
+            $secure = ConvertTo-SecureString -String $password -Force -AsPlainText
+            $imported = @(Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $secure)
+            Remove-Item -Force $pfxPath
+            $thumbprint = ($imported | Where-Object { $_.HasPrivateKey } | Select-Object -First 1).Thumbprint
+            if (-not $thumbprint) { $thumbprint = $imported[0].Thumbprint }
+            Write-GitHubEnv "WINDOWS_CERT_THUMBPRINT=$thumbprint"
+            Write-GitHubEnv "WINDOWS_SIGN_MODE=pfx"
+          } elseif ($azureReady) {
+            Write-Host "Azure Trusted Signing secrets are set. Installing artifact-signing-cli."
+            cargo install artifact-signing-cli --locked
+            Write-GitHubEnv "WINDOWS_SIGN_MODE=azure"
+          } elseif ($env:SIGNPATH_API_TOKEN) {
+            Write-Host "SIGNPATH_API_TOKEN is set. SignPath submission can run after the unsigned Windows build."
+            Write-Host "Updater signatures must be refreshed after SignPath returns signed binaries, before the draft is published."
+            Write-GitHubEnv "WINDOWS_SIGN_MODE=signpath"
+          } else {
+            Write-Host "Windows Authenticode secrets are not set. Skipping Authenticode signing. Unsigned pre-release builds will still be produced."
+            Write-GitHubEnv "WINDOWS_SIGN_MODE=none"
+          }
+
+      - name: Note updater signing status
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_CERT_PROFILE: ${{ secrets.AZURE_SIGNING_CERT_PROFILE }}
+        run: |
+          set -euo pipefail
+          extra=""
+          if [ -n "${{ matrix.args }}" ]; then
+            extra="${{ matrix.args }}"
+          fi
+          overlay="${RUNNER_TEMP}/farhop-tauri-overlay.json"
+          node <<'EOF'
+          const fs = require("fs");
+          const overlay = { bundle: {} };
+          if (!process.env.TAURI_SIGNING_PRIVATE_KEY) {
+            console.log("TAURI_SIGNING_PRIVATE_KEY is not set. Skipping updater signatures and latest.json.");
+            overlay.bundle.createUpdaterArtifacts = false;
+            fs.appendFileSync(process.env.GITHUB_ENV, "UPLOAD_UPDATER_ARTIFACTS=false\n");
+          } else {
+            console.log("TAURI_SIGNING_PRIVATE_KEY is set. Tauri will produce .sig files for updater artifacts.");
+            const upload = process.env.CREATE_DRAFT_RELEASE === "true" ? "true" : "false";
+            fs.appendFileSync(process.env.GITHUB_ENV, `UPLOAD_UPDATER_ARTIFACTS=${upload}\n`);
+          }
+          if (process.env.WINDOWS_SIGN_MODE === "pfx" && process.env.WINDOWS_CERT_THUMBPRINT) {
+            overlay.bundle.windows = {
+              certificateThumbprint: process.env.WINDOWS_CERT_THUMBPRINT,
+              digestAlgorithm: "sha256",
+              timestampUrl: "http://timestamp.digicert.com",
+            };
+          }
+          if (process.env.WINDOWS_SIGN_MODE === "azure") {
+            overlay.bundle.windows = {
+              signCommand: `artifact-signing-cli -e ${process.env.AZURE_SIGNING_ENDPOINT} -a ${process.env.AZURE_SIGNING_ACCOUNT} -c ${process.env.AZURE_SIGNING_CERT_PROFILE} -d Farhop %1`,
+            };
+          }
+          if (Object.keys(overlay.bundle).length > 0) {
+            fs.writeFileSync(process.env.RUNNER_TEMP + "/farhop-tauri-overlay.json", JSON.stringify(overlay));
+            fs.appendFileSync(process.env.GITHUB_ENV, "TAURI_CONFIG_OVERLAY=" + process.env.RUNNER_TEMP + "/farhop-tauri-overlay.json\n");
+          }
+          EOF
+          if [ -n "${TAURI_CONFIG_OVERLAY:-}" ]; then
+            extra="${extra} --config ${TAURI_CONFIG_OVERLAY}"
+          elif [ -f "$overlay" ]; then
+            extra="${extra} --config ${overlay}"
+          fi
+          echo "TAURI_BUILD_ARGS=${extra}" >> "$GITHUB_ENV"
+
+      - name: Build signed or unsigned draft artifacts
         if: env.CREATE_DRAFT_RELEASE == 'true'
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_CERTIFICATE && secrets.APPLE_SIGNING_IDENTITY || (runner.os == 'macOS' && '-' || '') }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
         with:
           tauriScript: pnpm tauri
-          args: ${{ matrix.args }}
+          args: ${{ env.TAURI_BUILD_ARGS }}
           tagName: ${{ github.ref_name }}
           releaseName: Farhop ${{ github.ref_name }}
           releaseBody: Draft release for review. Publish only after Krish approves.
           releaseDraft: true
           prerelease: false
-          uploadUpdaterJson: false
-          uploadUpdaterSignatures: false
+          uploadUpdaterJson: ${{ env.UPLOAD_UPDATER_ARTIFACTS == 'true' }}
+          uploadUpdaterSignatures: ${{ env.UPLOAD_UPDATER_ARTIFACTS == 'true' }}
+          updaterJsonPreferNsis: true
 
       - name: Build dry-run artifacts
         if: env.CREATE_DRAFT_RELEASE != 'true'
         uses: tauri-apps/tauri-action@v1
         env:
-          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_CERTIFICATE && secrets.APPLE_SIGNING_IDENTITY || (runner.os == 'macOS' && '-' || '') }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
         with:
           tauriScript: pnpm tauri
-          args: ${{ matrix.args }}
+          args: ${{ env.TAURI_BUILD_ARGS }}
           uploadUpdaterJson: false
-          uploadUpdaterSignatures: false
+          uploadUpdaterSignatures: ${{ env.TAURI_SIGNING_PRIVATE_KEY != '' }}
+
+      - name: Note SignPath submission path
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          if (-not $env:SIGNPATH_API_TOKEN) {
+            Write-Host "SignPath secrets are not set. Skipping SignPath Authenticode submission."
+          } else {
+            Write-Host "SignPath secrets are present. Submit the Windows .exe and .msi artifacts with signpath/github-action-submit-signing-request before publishing."
+            Write-Host "After SignPath returns signed files, regenerate updater .sig files and latest.json with TAURI_SIGNING_PRIVATE_KEY."
+            if (-not $env:SIGNPATH_ORGANIZATION_ID -or -not $env:SIGNPATH_PROJECT_SLUG -or -not $env:SIGNPATH_SIGNING_POLICY_SLUG) {
+              Write-Host "SignPath organization, project, or policy secrets are incomplete. Submission was not started."
+            }
+          }
 
       - name: Upload bundle artifacts
         uses: actions/upload-artifact@v4
@@ -165,9 +329,13 @@ jobs:
           path: |
             src-tauri/target/**/bundle/**/*.dmg
             src-tauri/target/**/bundle/**/*.app.tar.gz
+            src-tauri/target/**/bundle/**/*.app.tar.gz.sig
             src-tauri/target/**/bundle/**/*.exe
+            src-tauri/target/**/bundle/**/*.exe.sig
             src-tauri/target/**/bundle/**/*.msi
+            src-tauri/target/**/bundle/**/*.msi.sig
             src-tauri/target/**/bundle/**/*.AppImage
+            src-tauri/target/**/bundle/**/*.AppImage.sig
             src-tauri/target/**/bundle/**/*.deb
 
   checksums:
