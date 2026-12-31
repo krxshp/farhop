@@ -12,6 +12,7 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = "2"
+tokio = { version = "1", features = ["macros", "process", "rt", "time"] }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
