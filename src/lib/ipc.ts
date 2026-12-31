@@ -461,7 +461,9 @@ export async function launchRecent(recentId: string): Promise<LaunchPlan> {
     }
     if (recent.device_id) {
       const destination = recentDestination(recent);
-      const device = mockStore.devices.find((item) => item.id === recent.device_id);
+      const device = mockStore.devices.find(
+        (item) => item.id === recent.device_id,
+      );
       const hostOverride =
         device &&
         (device.ip_addresses.includes(destination) ||
