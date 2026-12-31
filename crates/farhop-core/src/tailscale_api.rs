@@ -401,7 +401,7 @@ pub fn discover_tailscale_api<S, C>(
 ) -> (Vec<DiscoveryRecord>, ProviderStatus)
 where
     S: SecretStore,
-    C: TailscaleApiHttpClient,
+    C: TailscaleApiHttpClient + ?Sized,
 {
     if !config.enabled {
         return (Vec::new(), disabled_status());

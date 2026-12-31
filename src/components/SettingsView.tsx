@@ -524,7 +524,7 @@ export default function SettingsView({ onSettingsChanged }: SettingsViewProps) {
                   try {
                     await setTailscaleApiToken(tokenDraft);
                     setTokenDraft("");
-                    setTokenSaved(await hasTailscaleApiToken());
+                    await reloadRuntimeState();
                     setSaveState("saved");
                     setSaveError(null);
                   } catch (err: unknown) {
@@ -544,7 +544,7 @@ export default function SettingsView({ onSettingsChanged }: SettingsViewProps) {
                   try {
                     await clearTailscaleApiToken();
                     setTokenDraft("");
-                    setTokenSaved(await hasTailscaleApiToken());
+                    await reloadRuntimeState();
                     setSaveState("saved");
                     setSaveError(null);
                   } catch (err: unknown) {
