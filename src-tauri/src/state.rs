@@ -1253,6 +1253,14 @@ fn device_matches_query(device: &Device, query: &str) -> bool {
             .as_deref()
             .is_some_and(|nickname| nickname.eq_ignore_ascii_case(query))
         || device.display_name.to_ascii_lowercase() == needle
+        || device.endpoints.iter().any(|endpoint| {
+            endpoint
+                .ssh_alias
+                .as_deref()
+                .map(str::trim)
+                .filter(|alias| !alias.is_empty())
+                .is_some_and(|alias| alias.eq_ignore_ascii_case(query))
+        })
 }
 
 fn query_is_direct_address_or_url(query: &str) -> bool {
