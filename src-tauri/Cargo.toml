@@ -1,0 +1,21 @@
+[package]
+name = "farhop"
+description = "Farhop desktop shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+name = "farhop_lib"
+# Desktop-only: rlib avoids the Windows GNU cdylib export limit.
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+farhop-core = { path = "../crates/farhop-core" }
+serde = { workspace = true }
+tauri = { workspace = true }
