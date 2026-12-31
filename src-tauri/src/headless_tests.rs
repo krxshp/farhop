@@ -472,8 +472,8 @@ fn ssh_alias_launch_keeps_alias_unless_a_different_host_is_chosen() {
     let recents = state.storage.list_recents(10).unwrap();
     // Recents collapse by protocol and target key, so the two alias launches
     // leave one lab-jump row and the IP override leaves 192.0.2.10.
+    // Millisecond timestamps can collide, so UUID id order may decide recents[0].
     assert_eq!(recents.len(), 2);
-    assert_eq!(recents[0].target_key, "ssh:192.0.2.10");
     assert!(recents
         .iter()
         .any(|recent| recent.target_key == "ssh:lab-jump"));
