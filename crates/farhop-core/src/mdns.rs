@@ -386,6 +386,7 @@ fn record_from_host(dns_name: &str, host: &HostState) -> Option<DiscoveryRecord>
         services: collect_service_tags(&source_services),
         ports: collect_ports(&source_services),
         tags: vec!["lan".to_string()],
+        username: None,
     })
 }
 

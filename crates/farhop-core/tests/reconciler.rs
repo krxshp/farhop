@@ -95,7 +95,13 @@ fn discovery(source: DeviceSource, source_key: &str, hostname: &str) -> Discover
         services: Vec::new(),
         ports: Vec::new(),
         tags: Vec::new(),
+        username: None,
     }
+}
+
+fn with_username(mut record: DiscoveryRecord, username: &str) -> DiscoveryRecord {
+    record.username = Some(username.to_string());
+    record
 }
 
 fn with_dns(mut record: DiscoveryRecord, dns_name: &str) -> DiscoveryRecord {
@@ -728,4 +734,52 @@ fn overlapping_ip_merges_without_shared_hostname() {
     let devices = reconcile_devices(&[], &discovered, &[], NetworkRoutePreference::Auto);
     assert_eq!(devices.len(), 1);
     assert!(devices[0].ip_addresses.contains(&"192.0.2.50".to_string()));
+}
+
+#[test]
+fn discovered_ssh_and_rdp_keep_usernames_on_reconciled_endpoints() {
+    let discovered = vec![
+        with_username(
+            with_services(
+                with_ips(
+                    discovery(DeviceSource::SshConfig, "lab-jump", "192.0.2.15"),
+                    &["192.0.2.15"],
+                ),
+                &["ssh"],
+                &[2222],
+            ),
+            "alex",
+        ),
+        with_username(
+            with_services(
+                with_ips(
+                    discovery(DeviceSource::RdpFile, "C:/rdp/office.rdp", "192.0.2.64"),
+                    &["192.0.2.64"],
+                ),
+                &["rdp"],
+                &[3389],
+            ),
+            "lab-jump",
+        ),
+    ];
+
+    let devices = reconcile_devices(&[], &discovered, &[], NetworkRoutePreference::Auto);
+    assert_eq!(devices.len(), 2);
+
+    let ssh = find_by_id(&devices, "discovered:ssh_config:lab-jump");
+    let ssh_endpoint = ssh
+        .endpoints
+        .iter()
+        .find(|endpoint| endpoint.protocol == Protocol::Ssh)
+        .expect("ssh endpoint");
+    assert_eq!(ssh_endpoint.username.as_deref(), Some("alex"));
+    assert_eq!(ssh_endpoint.ssh_alias.as_deref(), Some("lab-jump"));
+
+    let rdp = find_by_id(&devices, "discovered:rdp_file:C:/rdp/office.rdp");
+    let rdp_endpoint = rdp
+        .endpoints
+        .iter()
+        .find(|endpoint| endpoint.protocol == Protocol::Rdp)
+        .expect("rdp endpoint");
+    assert_eq!(rdp_endpoint.username.as_deref(), Some("lab-jump"));
 }

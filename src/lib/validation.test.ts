@@ -196,6 +196,7 @@ describe("save as device seeding", () => {
     expect(draft.default_protocol).toBe("ssh");
     expect(draft.endpoints[0]?.host).toBe("192.0.2.40");
     expect(draft.endpoints[0]?.source).toBe("tailscale");
+    expect(draft.endpoints[0]?.username).toBe("demo");
     expect(draft.mac_address).toBe("aa:bb:cc:dd:ee:ff");
   });
 

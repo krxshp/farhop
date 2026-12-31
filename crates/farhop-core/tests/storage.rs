@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use farhop_core::reconciler::reconcile_devices;
 use farhop_core::storage::{ImportMode, Storage, StorageError};
 use farhop_core::{
     AppSettings, Device, DeviceEndpoint, DeviceSource, DiscoveryRecord, NetworkRoutePreference,
@@ -140,6 +141,7 @@ fn sample_discovery(source: DeviceSource, source_key: &str, hostname: &str) -> D
         services: vec!["_ssh._tcp.local.".to_string()],
         ports: vec![22],
         tags: vec!["lan".to_string()],
+        username: None,
     }
 }
 
@@ -169,7 +171,7 @@ fn memory_and_file_databases_open_and_migrate() {
     let version: i32 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
     drop(conn);
 
     let reopened = Storage::open(&temp.path).expect("reopen migrated db");
@@ -182,7 +184,7 @@ fn memory_and_file_databases_open_and_migrate() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version_again, 2);
+    assert_eq!(version_again, 3);
 }
 
 #[test]
@@ -587,4 +589,148 @@ fn file_backed_round_trip_survives_reopen() {
         "Lab Workstation"
     );
     assert_eq!(storage.get_settings().unwrap().theme, "dark");
+}
+
+#[test]
+fn discovery_cache_round_trips_usernames() {
+    let storage = Storage::open_in_memory().unwrap();
+    let mut ssh = sample_discovery(DeviceSource::SshConfig, "lab-jump", "192.0.2.15");
+    ssh.username = Some("alex".to_string());
+    ssh.dns_name = None;
+    ssh.services = vec!["ssh".to_string()];
+    ssh.ports = vec![2222];
+    let mut rdp = sample_discovery(DeviceSource::RdpFile, "C:/rdp/office.rdp", "192.0.2.64");
+    rdp.username = Some("lab-jump".to_string());
+    rdp.dns_name = None;
+    rdp.services = vec!["rdp".to_string()];
+    rdp.ports = vec![3389];
+
+    storage
+        .replace_discovery_cache(DeviceSource::SshConfig, &[ssh.clone()])
+        .unwrap();
+    storage
+        .replace_discovery_cache(DeviceSource::RdpFile, &[rdp.clone()])
+        .unwrap();
+
+    let cached_ssh = storage
+        .list_discovery_cache(Some(DeviceSource::SshConfig))
+        .unwrap();
+    let cached_rdp = storage
+        .list_discovery_cache(Some(DeviceSource::RdpFile))
+        .unwrap();
+    assert_eq!(cached_ssh, vec![ssh]);
+    assert_eq!(cached_rdp, vec![rdp]);
+}
+
+#[test]
+fn schema_v2_migrates_discovery_username_column() {
+    let temp = TempDb::new();
+    {
+        let conn = Connection::open(&temp.path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE discovery_cache (
+                source TEXT NOT NULL,
+                source_key TEXT NOT NULL,
+                device_id TEXT,
+                hostname TEXT,
+                dns_name TEXT,
+                ips_json TEXT NOT NULL,
+                os_hint TEXT,
+                online INTEGER NOT NULL DEFAULT 0,
+                last_seen_at INTEGER,
+                services_json TEXT NOT NULL,
+                ports_json TEXT NOT NULL DEFAULT '[]',
+                tags_json TEXT NOT NULL DEFAULT '[]',
+                PRIMARY KEY (source, source_key)
+            );
+            INSERT INTO discovery_cache (
+                source, source_key, hostname, ips_json, services_json, ports_json, tags_json
+            ) VALUES (
+                'ssh_config', 'lab-jump', '192.0.2.15', '[]', '[\"ssh\"]', '[2222]', '[]'
+            );
+            ",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 2).unwrap();
+    }
+
+    let storage = Storage::open(&temp.path).unwrap();
+    let version: i32 = Connection::open(&temp.path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 3);
+
+    let cached = storage
+        .list_discovery_cache(Some(DeviceSource::SshConfig))
+        .unwrap();
+    assert_eq!(cached.len(), 1);
+    assert_eq!(cached[0].source_key, "lab-jump");
+    assert_eq!(cached[0].username, None);
+
+    let mut updated = cached[0].clone();
+    updated.username = Some("alex".to_string());
+    storage
+        .replace_discovery_cache(DeviceSource::SshConfig, &[updated])
+        .unwrap();
+    assert_eq!(
+        storage
+            .list_discovery_cache(Some(DeviceSource::SshConfig))
+            .unwrap()[0]
+            .username
+            .as_deref(),
+        Some("alex")
+    );
+}
+
+#[test]
+fn save_as_device_keeps_discovered_usernames() {
+    let storage = Storage::open_in_memory().unwrap();
+    let mut ssh = sample_discovery(DeviceSource::SshConfig, "lab-jump", "192.0.2.15");
+    ssh.username = Some("alex".to_string());
+    ssh.dns_name = None;
+    ssh.ip_addresses = vec!["192.0.2.15".to_string()];
+    ssh.services = vec!["ssh".to_string()];
+    ssh.ports = vec![2222];
+    let mut rdp = sample_discovery(DeviceSource::RdpFile, "office.rdp", "192.0.2.64");
+    rdp.username = Some("lab-jump".to_string());
+    rdp.dns_name = None;
+    rdp.ip_addresses = vec!["192.0.2.64".to_string()];
+    rdp.services = vec!["rdp".to_string()];
+    rdp.ports = vec![3389];
+
+    storage
+        .replace_discovery_cache(DeviceSource::SshConfig, std::slice::from_ref(&ssh))
+        .unwrap();
+    storage
+        .replace_discovery_cache(DeviceSource::RdpFile, std::slice::from_ref(&rdp))
+        .unwrap();
+
+    let cached = storage.list_discovery_cache(None).unwrap();
+    let devices = reconcile_devices(&[], &cached, &[], NetworkRoutePreference::Auto);
+    assert_eq!(devices.len(), 2);
+    for device in &devices {
+        storage.upsert_device(device).unwrap();
+    }
+
+    let saved_ssh = storage
+        .get_device("discovered:ssh_config:lab-jump")
+        .unwrap()
+        .expect("saved ssh device");
+    let ssh_endpoint = saved_ssh
+        .endpoints
+        .iter()
+        .find(|endpoint| endpoint.protocol == Protocol::Ssh)
+        .expect("saved ssh endpoint");
+    assert_eq!(ssh_endpoint.username.as_deref(), Some("alex"));
+    let saved_rdp = storage
+        .get_device("discovered:rdp_file:office.rdp")
+        .unwrap()
+        .expect("saved rdp device");
+    let rdp_endpoint = saved_rdp
+        .endpoints
+        .iter()
+        .find(|endpoint| endpoint.protocol == Protocol::Rdp)
+        .expect("saved rdp endpoint");
+    assert_eq!(rdp_endpoint.username.as_deref(), Some("lab-jump"));
 }
