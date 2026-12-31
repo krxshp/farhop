@@ -3,9 +3,11 @@
 pub mod model;
 pub mod protocols;
 pub mod secrets;
+pub mod status;
 pub mod storage;
 pub mod tailscale_api;
 pub mod tailscale_cli;
+pub mod wol;
 
 pub use model::*;
 
