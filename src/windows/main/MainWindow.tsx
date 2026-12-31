@@ -30,6 +30,7 @@ import DeviceList from "./DeviceList";
 import {
   filterAndSortDevices,
   parseNavigateSection,
+  visibleRecents,
   type SidebarView,
   type SortMode,
 } from "./filters";
@@ -167,6 +168,10 @@ export default function MainWindow() {
   const visible = useMemo(
     () => filterAndSortDevices(devices, view, query, recents, sort, showHidden),
     [devices, query, recents, showHidden, sort, view],
+  );
+  const shownRecents = useMemo(
+    () => visibleRecents(recents, devices, showHidden),
+    [devices, recents, showHidden],
   );
 
   const selectedDevice = visible.find((item) => item.id === selectedId) ?? null;
@@ -354,7 +359,7 @@ export default function MainWindow() {
     >
       <Sidebar
         devices={devices}
-        recents={recents}
+        recents={shownRecents}
         providers={providers}
         view={view}
         showHidden={showHidden}
@@ -403,7 +408,7 @@ export default function MainWindow() {
         <main className="flex min-w-0 flex-1">
           <DeviceList
             devices={visible}
-            recents={recents}
+            recents={shownRecents}
             recentsView={view.kind === "recents"}
             query={query}
             sort={sort}
