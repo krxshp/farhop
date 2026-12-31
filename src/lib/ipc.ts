@@ -398,6 +398,28 @@ export async function setDeviceHidden(
   return invokeCommand<boolean>("set_device_hidden", { deviceId, hidden });
 }
 
+export type GeneratedRdpLaunchFields = {
+  host: string | null;
+  port: number | null;
+  username: string | null;
+};
+
+export async function readGeneratedRdpFields(
+  path: string,
+): Promise<GeneratedRdpLaunchFields | null> {
+  const trimmed = path.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invokeCommand<GeneratedRdpLaunchFields | null>(
+    "read_generated_rdp_fields",
+    { path: trimmed },
+  );
+}
+
 export async function listRecents(): Promise<RecentLaunch[]> {
   if (!isTauriRuntime()) {
     return mockStore.recents;
