@@ -11,9 +11,11 @@ use farhop_core::launcher::{
     WINDOWS_CREATE_NO_WINDOW, WINDOWS_DETACHED_PROCESS,
 };
 use farhop_core::model::{
-    AppSettings, Device, DeviceEndpoint, DeviceSource, OnlineStatus, Protocol, RustDeskUriStyle,
+    AppSettings, Device, DeviceEndpoint, DeviceSource, DiscoveryRecord, NetworkRoutePreference,
+    OnlineStatus, Protocol, RustDeskUriStyle,
 };
 use farhop_core::protocols::{build_rdp_file_content, detect_direct_query};
+use farhop_core::reconciler::reconcile_devices;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -264,6 +266,7 @@ fn from_device_and_endpoint_copies_connection_fields() {
     assert_eq!(target.host.as_deref(), Some("192.0.2.44"));
     assert_eq!(target.ssh_alias.as_deref(), Some("lab-jump"));
     assert_eq!(target.port, Some(2222));
+    assert_eq!(target.username.as_deref(), Some("alex"));
 }
 
 #[test]
@@ -1163,5 +1166,51 @@ fn windows_terminal_lookup_checks_path_and_windows_apps() {
     let live = find_windows_terminal();
     if let Some(program) = live {
         assert!(is_windows_terminal_program(&program));
+    }
+}
+
+#[test]
+fn host_override_ssh_launch_keeps_discovered_username() {
+    let record = DiscoveryRecord {
+        source: DeviceSource::SshConfig,
+        source_key: "lab-jump".to_string(),
+        hostname: Some("192.0.2.15".to_string()),
+        dns_name: None,
+        ip_addresses: vec!["192.0.2.15".to_string()],
+        os_hint: None,
+        online: false,
+        last_seen_at: None,
+        services: vec!["ssh".to_string()],
+        ports: vec![2222],
+        tags: Vec::new(),
+        username: Some("alex".to_string()),
+    };
+    let devices = reconcile_devices(&[], &[record], &[], NetworkRoutePreference::Auto);
+    let device = &devices[0];
+    let endpoint = device
+        .endpoints
+        .iter()
+        .find(|endpoint| endpoint.protocol == Protocol::Ssh)
+        .expect("ssh endpoint");
+    let mut target = LaunchTarget::from_device_and_endpoint(device, endpoint);
+    target.host = Some("192.0.2.15".to_string());
+    target.ssh_alias = None;
+
+    let cache = TempDir::new("host-override-username");
+    let plan = plan_for(&target, None, &settings(), TargetOs::Linux, &cache.path);
+    match &plan {
+        LaunchPlan::OpenUri { uri, .. } => {
+            assert!(
+                uri.contains("alex@192.0.2.15"),
+                "host-override SSH launch should keep the discovered username, got {uri}"
+            );
+        }
+        LaunchPlan::Command { args, .. } => {
+            assert!(
+                args.iter().any(|arg| arg.contains("alex@192.0.2.15")),
+                "host-override SSH launch should keep the discovered username, got {args:?}"
+            );
+        }
+        other => panic!("expected ssh launch plan, got {other:?}"),
     }
 }

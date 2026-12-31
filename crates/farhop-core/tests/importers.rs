@@ -340,12 +340,14 @@ fn ssh_host_converts_to_discovery_record_and_endpoint() {
     assert_eq!(record.hostname.as_deref(), Some("192.0.2.15"));
     assert_eq!(record.ip_addresses, vec!["192.0.2.15".to_string()]);
     assert_eq!(record.ports, vec![2222]);
+    assert_eq!(record.username.as_deref(), Some("alex"));
 
     let endpoint = hosts[0].to_device_endpoint();
     assert_eq!(endpoint.protocol, Protocol::Ssh);
     assert_eq!(endpoint.source, DeviceSource::SshConfig);
     assert_eq!(endpoint.ssh_alias.as_deref(), Some("labbox"));
     assert_eq!(endpoint.host.as_deref(), Some("192.0.2.15"));
+    assert_eq!(endpoint.username.as_deref(), Some("alex"));
 }
 
 #[test]
@@ -489,10 +491,12 @@ fn rdp_profile_converts_to_discovery_record_and_endpoint() {
     let record = profile.to_discovery_record();
     assert_eq!(record.source, DeviceSource::RdpFile);
     assert_eq!(record.hostname.as_deref(), Some("192.0.2.64"));
+    assert_eq!(record.username.as_deref(), Some("alex"));
 
     let endpoint = profile.to_device_endpoint();
     assert_eq!(endpoint.protocol, Protocol::Rdp);
     assert_eq!(endpoint.source, DeviceSource::RdpFile);
+    assert_eq!(endpoint.username.as_deref(), Some("alex"));
     assert_eq!(
         endpoint.rdp_file_path.as_deref(),
         Some(path.to_string_lossy().as_ref())

@@ -133,6 +133,21 @@ fn device_and_related_records_round_trip() {
         services: vec!["_ssh._tcp.local.".to_string()],
         ports: vec![22],
         tags: vec!["lan".to_string()],
+        username: None,
+    });
+    round_trip(&DiscoveryRecord {
+        source: DeviceSource::SshConfig,
+        source_key: "lab-jump".to_string(),
+        hostname: Some("192.0.2.15".to_string()),
+        dns_name: None,
+        ip_addresses: vec!["192.0.2.15".to_string()],
+        os_hint: None,
+        online: false,
+        last_seen_at: None,
+        services: vec!["ssh".to_string()],
+        ports: vec![2222],
+        tags: Vec::new(),
+        username: Some("alex".to_string()),
     });
     round_trip(&ProviderStatus {
         source: DeviceSource::Tailscale,
@@ -142,6 +157,27 @@ fn device_and_related_records_round_trip() {
         message: None,
         last_refreshed_at: Some(1_704_067_200_000),
     });
+}
+
+#[test]
+fn discovery_record_defaults_missing_username() {
+    let decoded: DiscoveryRecord = serde_json::from_str(
+        r#"{
+            "source": "ssh_config",
+            "source_key": "lab-jump",
+            "hostname": "192.0.2.15",
+            "dns_name": null,
+            "ip_addresses": ["192.0.2.15"],
+            "os_hint": null,
+            "online": false,
+            "last_seen_at": null,
+            "services": ["ssh"],
+            "ports": [2222],
+            "tags": []
+        }"#,
+    )
+    .expect("legacy discovery json");
+    assert_eq!(decoded.username, None);
 }
 
 #[test]
