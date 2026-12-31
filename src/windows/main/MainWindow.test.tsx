@@ -5,6 +5,7 @@ import {
   getSnapshot,
   listDevices,
   resetMockBackend,
+  seedMockDevice,
   upsertDevice,
 } from "../../lib/ipc";
 import { persistOnboardingDismissed } from "../../lib/onboarding";
@@ -457,5 +458,99 @@ describe("MainWindow", () => {
     await renderMainWindow();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(await screen.findByTestId("settings-view")).toBeInTheDocument();
+  });
+
+  it("offers Edit and Delete after pinning a discovered Tailscale machine", async () => {
+    seedMockDevice(
+      extraDevice({
+        id: "dev-discovered-box",
+        display_name: "discovered-box",
+        os_hint: "windows",
+        default_protocol: "rdp",
+        saved: false,
+        ip_addresses: ["100.64.0.40"],
+        endpoints: [
+          {
+            id: "ep-discovered-rdp",
+            device_id: "dev-discovered-box",
+            protocol: "rdp",
+            host: "100.64.0.40",
+            port: 3389,
+            username: null,
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "tailscale",
+            source_key: "node-discovered-box",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("option", { name: /discovered-box/i }));
+    expect(
+      await screen.findByRole("button", { name: "Save as Device" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Delete" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+    expect(
+      await screen.findByRole("button", { name: "Edit Device" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save as Device" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers Edit and Delete after hiding a discovered mDNS machine", async () => {
+    seedMockDevice(
+      extraDevice({
+        id: "dev-lab-nas",
+        display_name: "lab-nas",
+        saved: false,
+        ip_addresses: ["192.0.2.80"],
+        endpoints: [
+          {
+            id: "ep-lab-nas-ssh",
+            device_id: "dev-lab-nas",
+            protocol: "ssh",
+            host: "192.0.2.80",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "mdns",
+            source_key: "lab-nas.local",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("option", { name: /lab-nas/i }));
+    expect(
+      await screen.findByRole("button", { name: "Save as Device" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Show hidden machines" }),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: /lab-nas/i }));
+    expect(
+      await screen.findByRole("button", { name: "Edit Device" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
   });
 });

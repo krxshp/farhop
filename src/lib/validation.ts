@@ -1458,6 +1458,7 @@ export function draftToDevice(draft: DeviceFormDraft): Device {
     ip_addresses: ipAddresses,
     created_at: draft.created_at || now,
     updated_at: now,
+    saved: true,
   };
 }
 
