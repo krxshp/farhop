@@ -183,6 +183,96 @@ fn dry_run_launch_records_recent_without_requiring_a_client() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+fn merged_rdp_device(id: &str, name: &str, profile: &std::path::Path) -> Device {
+    Device {
+        id: id.to_string(),
+        nickname: Some(name.to_string()),
+        display_name: name.to_string(),
+        os_hint: Some(OsHint::Windows),
+        default_protocol: Protocol::Rdp,
+        pinned: false,
+        hidden: false,
+        mac_address: None,
+        wol_broadcast: None,
+        notes: None,
+        endpoints: vec![DeviceEndpoint {
+            id: format!("{id}-rdp"),
+            device_id: id.to_string(),
+            protocol: Protocol::Rdp,
+            host: Some("192.0.2.10".to_string()),
+            port: Some(3389),
+            username: Some("alex".to_string()),
+            rdp_file_path: Some(profile.to_string_lossy().into_owned()),
+            rustdesk_id: None,
+            anydesk_id: None,
+            custom_url: None,
+            ssh_alias: None,
+            source: DeviceSource::RdpFile,
+            source_key: Some(profile.to_string_lossy().into_owned()),
+            is_primary: true,
+        }],
+        tags: Vec::new(),
+        online_status: OnlineStatus::Unknown,
+        ip_addresses: vec!["192.0.2.10".to_string(), "100.64.0.10".to_string()],
+        created_at: 1,
+        updated_at: 1,
+        saved: true,
+    }
+}
+
+fn rdp_plan_path(plan: &LaunchPlan) -> PathBuf {
+    match plan {
+        LaunchPlan::Command { args, .. } => PathBuf::from(&args[0]),
+        LaunchPlan::OpenFile { path, .. } => path.clone(),
+        other => panic!("expected rdp file launch, got {other:?}"),
+    }
+}
+
+#[test]
+fn merged_rdp_profile_host_override_connects_to_that_host() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    let profile = dir.join("lab-box.rdp");
+    std::fs::write(
+        &profile,
+        "full address:s:192.0.2.10\r\nprompt for credentials:i:1\r\n",
+    )
+    .unwrap();
+    state
+        .storage
+        .upsert_device(&merged_rdp_device("dev-lab-box", "lab-box", &profile))
+        .unwrap();
+    state.rebuild_from_storage().unwrap();
+
+    let profile_plan = state
+        .launch_device("dev-lab-box", Some("rdp"), None)
+        .unwrap();
+    assert_eq!(rdp_plan_path(&profile_plan), profile);
+
+    let override_plan = state
+        .launch_device("dev-lab-box", Some("rdp"), Some("100.64.0.10"))
+        .unwrap();
+    let generated = rdp_plan_path(&override_plan);
+    assert_ne!(generated, profile);
+    let content = std::fs::read_to_string(&generated).unwrap();
+    assert!(content.contains("full address:s:100.64.0.10"));
+    assert!(content.contains("prompt for credentials:i:1"));
+    assert!(!content.to_ascii_lowercase().contains("password"));
+
+    let recents = state.storage.list_recents(10).unwrap();
+    let override_recent = recents
+        .iter()
+        .find(|item| item.payload_json.contains("100.64.0.10"))
+        .expect("host override recent");
+    let replay = state.launch_recent(&override_recent.id).unwrap();
+    let replayed = rdp_plan_path(&replay);
+    std::env::remove_var(DRY_RUN_ENV);
+    let replay_content = std::fs::read_to_string(&replayed).unwrap();
+    assert!(replay_content.contains("full address:s:100.64.0.10"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn discovered_device(id: &str, name: &str, host: &str, extra_host: Option<&str>) -> Device {
     let mut device = sample_device(id, name, host, false);
     device.endpoints[0].source = DeviceSource::Tailscale;
