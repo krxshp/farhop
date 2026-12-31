@@ -8,6 +8,5 @@ src-tauri/icons
 pnpm-lock.yaml
 Cargo.lock
 PLAN.md
-README.md
 AGENTS.md
 LICENSE
