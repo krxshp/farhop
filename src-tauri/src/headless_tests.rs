@@ -8,6 +8,7 @@ use farhop_core::model::{
     Device, DeviceEndpoint, DeviceSource, OnlineStatus, OsHint, Protocol, RecentLaunch,
 };
 use farhop_core::secrets::MemorySecretStore;
+use farhop_core::status::StatusQuery;
 use uuid::Uuid;
 
 use crate::smoke::{smoke_test_enabled, SMOKE_TEST_ENV};
@@ -149,4 +150,80 @@ fn tray_menu_model_lists_hotkey_pinned_and_recent() {
     assert_eq!(model.pinned[0].label, "workstation");
     assert_eq!(model.recents[0].label, "mac-studio");
     assert!(model.refresh_label.starts_with("Refresh Discovery"));
+}
+
+fn wol_wait_device(id: &str, host: &str, port: u16) -> Device {
+    let mut device = sample_device(id, "lab-box", host, false);
+    device.mac_address = Some("02:00:00:00:00:01".to_string());
+    device.ip_addresses = vec!["192.0.2.10".to_string()];
+    device.online_status = OnlineStatus::Unknown;
+    if let Some(endpoint) = device.endpoints.first_mut() {
+        endpoint.host = Some(host.to_string());
+        endpoint.port = Some(port);
+    }
+    device
+}
+
+fn save_and_rebuild(state: &AppState, device: &Device) {
+    state.storage.upsert_device(device).unwrap();
+    state.rebuild_from_storage().unwrap();
+}
+
+#[test]
+fn wait_target_uses_synthetic_host_and_launch_port() {
+    let (state, dir) = temp_state();
+    let device = wol_wait_device("dev-wol-target", "192.0.2.10", 22);
+    save_and_rebuild(&state, &device);
+    let target = state
+        .wait_target_for_device(&device, None)
+        .expect("wait target");
+    assert_eq!(target, ("192.0.2.10".to_string(), 22));
+    let overridden = state
+        .wait_target_for_device(&device, Some("192.0.2.10"))
+        .expect("override wait target");
+    assert_eq!(overridden.0, "192.0.2.10");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn wait_and_connect_uses_launch_port_when_status_checks_are_off() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind wait listener");
+    let port = listener.local_addr().expect("wait addr").port();
+    let (state, dir) = temp_state();
+    let mut settings = state.settings().unwrap();
+    settings.online_status_enabled = false;
+    state.save_settings(&settings).unwrap();
+
+    let mut device = wol_wait_device("dev-wol-ready", "127.0.0.1", port);
+    device.ip_addresses = vec!["192.0.2.10".to_string(), "127.0.0.1".to_string()];
+    save_and_rebuild(&state, &device);
+
+    let query = StatusQuery::from_device(&device, None);
+    let statuses = state.status_checker.check_devices(&[query], false).await;
+    assert_eq!(statuses.get(&device.id), Some(&OnlineStatus::Unknown));
+
+    let ready = state
+        .wait_until_device_reachable(&device.id, None, 1_500, 50)
+        .await
+        .unwrap();
+    assert!(ready);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn wait_and_connect_times_out_when_synthetic_host_stays_unreachable() {
+    let (state, dir) = temp_state();
+    let mut settings = state.settings().unwrap();
+    settings.online_status_enabled = false;
+    state.save_settings(&settings).unwrap();
+
+    let device = wol_wait_device("dev-wol-timeout", "192.0.2.10", 22);
+    save_and_rebuild(&state, &device);
+
+    let ready = state
+        .wait_until_device_reachable(&device.id, None, 300, 50)
+        .await
+        .unwrap();
+    assert!(!ready);
+    let _ = std::fs::remove_dir_all(dir);
 }
