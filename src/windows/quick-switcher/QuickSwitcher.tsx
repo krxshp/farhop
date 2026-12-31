@@ -26,6 +26,8 @@ import {
   deviceTitle,
   parseDirectConnectPreview,
   protocolLabel,
+  queryIsDirectAddressOrUrl,
+  queryMatchesHiddenDeviceName,
   rankDevices,
   statusDotTone,
   type DirectConnectPreview,
@@ -216,8 +218,13 @@ export default function QuickSwitcher() {
       const needle = query.trim().toLowerCase();
       return needle !== "" && (title === needle || display === needle);
     });
+    const hiddenNameBlocksDirect =
+      queryMatchesHiddenDeviceName(devices, query) &&
+      !queryIsDirectAddressOrUrl(query);
     const directItem =
-      preview && !(preview.kind === "host" && exactMatch)
+      preview &&
+      !(preview.kind === "host" && exactMatch) &&
+      !hiddenNameBlocksDirect
         ? ({
             kind: "direct",
             id: `direct:${preview.query}`,
@@ -238,7 +245,7 @@ export default function QuickSwitcher() {
       next.push(directItem);
     }
     return next;
-  }, [preview, query, ranked]);
+  }, [devices, preview, query, ranked]);
 
   const currentIndex =
     items.length === 0 ? 0 : Math.min(selectedIndex, items.length - 1);

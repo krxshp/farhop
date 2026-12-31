@@ -417,6 +417,13 @@ fn discovered_device(id: &str, name: &str, host: &str, extra_host: Option<&str>)
     device
 }
 
+fn hidden_peer_device() -> Device {
+    let mut device = sample_device("dev-hidden-peer", "hidden-peer", "192.0.2.10", false);
+    device.hidden = true;
+    device.endpoints[0].ssh_alias = Some("hidden-peer-ssh".to_string());
+    device
+}
+
 fn plan_mentions_host(plan: &LaunchPlan, host: &str) -> bool {
     match plan {
         LaunchPlan::Command { args, .. } => args.iter().any(|arg| arg.contains(host)),
@@ -483,6 +490,70 @@ fn tray_direct_recent_keeps_recorded_protocol_and_host_port() {
     assert!(replayed[0]
         .payload_json
         .contains("lab-node.example.ts.net:3390"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn exact_hidden_name_does_not_launch_from_direct_query() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    save_and_rebuild(&state, &hidden_peer_device());
+    let error = state
+        .launch_direct_query("hidden-peer", Some("ssh"))
+        .expect_err("hidden name must not launch");
+    let recents = state.storage.list_recents(10).unwrap();
+    std::env::remove_var(DRY_RUN_ENV);
+    assert_eq!(
+        error,
+        "That query is not a known device or connection target."
+    );
+    assert!(recents.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn hidden_machine_address_and_url_still_direct_connect() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    save_and_rebuild(&state, &hidden_peer_device());
+    let ip_plan = state
+        .launch_direct_query("192.0.2.10", Some("ssh"))
+        .unwrap();
+    assert!(plan_mentions_host(&ip_plan, "192.0.2.10"));
+    assert!(!plan_mentions_host(&ip_plan, "hidden-peer-ssh"));
+    let recents = state.storage.list_recents(10).unwrap();
+    assert_eq!(recents.len(), 1);
+    assert_eq!(recents[0].device_id, None);
+    let url_plan = state
+        .launch_direct_query("ssh://alex@192.0.2.10", None)
+        .unwrap();
+    std::env::remove_var(DRY_RUN_ENV);
+    assert!(plan_mentions_host(&url_plan, "192.0.2.10"));
+    assert!(!plan_mentions_host(&url_plan, "hidden-peer-ssh"));
+    let recents = state.storage.list_recents(10).unwrap();
+    assert_eq!(recents[0].device_id, None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn visible_device_name_still_launches_from_direct_query() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    save_and_rebuild(
+        &state,
+        &sample_device("dev-lab-box", "lab-box", "192.0.2.40", false),
+    );
+    let plan = state.launch_direct_query("lab-box", None).unwrap();
+    let recents = state.storage.list_recents(10).unwrap();
+    std::env::remove_var(DRY_RUN_ENV);
+    assert!(matches!(
+        plan,
+        LaunchPlan::Command { .. } | LaunchPlan::OpenUri { .. } | LaunchPlan::OpenFile { .. }
+    ));
+    assert_eq!(recents[0].device_id.as_deref(), Some("dev-lab-box"));
     let _ = std::fs::remove_dir_all(dir);
 }
 
