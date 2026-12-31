@@ -1084,6 +1084,151 @@ function destinationFromLaunchUri(protocol: Protocol, uri: string): string {
   return raw;
 }
 
+function programBasename(program: string): string {
+  const normalized = program.trim().replace(/\\/g, "/");
+  const slash = normalized.lastIndexOf("/");
+  return (
+    slash === -1 ? normalized : normalized.slice(slash + 1)
+  ).toLowerCase();
+}
+
+function isSshProgram(program: string): boolean {
+  const name = programBasename(program);
+  return name === "ssh" || name === "ssh.exe";
+}
+
+function sshArgsFromLaunchPlan(plan: Record<string, unknown>): string[] | null {
+  if (plan.kind !== "command") {
+    return null;
+  }
+  const args = Array.isArray(plan.args) ? plan.args.map(asString) : [];
+  if (isSshProgram(asString(plan.program))) {
+    return args;
+  }
+  const sshIndex = args.findIndex((arg) => isSshProgram(arg));
+  if (sshIndex === -1) {
+    return null;
+  }
+  return args.slice(sshIndex + 1);
+}
+
+function splitSshUserAndHost(destination: string): {
+  username: string;
+  host: string;
+} {
+  const raw = destination.trim();
+  const at = raw.lastIndexOf("@");
+  if (at <= 0) {
+    return { username: "", host: raw };
+  }
+  return { username: raw.slice(0, at), host: raw.slice(at + 1) };
+}
+
+function sshFieldsFromCliArgs(args: string[]): {
+  username: string;
+  host: string;
+  port: string;
+} {
+  let username = "";
+  let port = "";
+  let destination = "";
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? "";
+    if (!arg) {
+      continue;
+    }
+    if (arg === "-p" || arg === "-P") {
+      const normalized = normalizePort(args[i + 1] ?? "");
+      if (normalized !== null) {
+        port = String(normalized);
+      }
+      i += 1;
+      continue;
+    }
+    if ((arg.startsWith("-p") || arg.startsWith("-P")) && arg.length > 2) {
+      const normalized = normalizePort(arg.slice(2));
+      if (normalized !== null) {
+        port = String(normalized);
+      }
+      continue;
+    }
+    if (arg === "-l") {
+      const user = normalizeUsername(args[i + 1] ?? "");
+      if (user) {
+        username = user;
+      }
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      continue;
+    }
+    destination = arg;
+    break;
+  }
+  const split = splitSshUserAndHost(destination);
+  return {
+    username: normalizeUsername(split.username) || username,
+    host: split.host,
+    port,
+  };
+}
+
+function sshFieldsFromUri(uri: string): {
+  username: string;
+  host: string;
+  port: string;
+} | null {
+  const raw = uri.trim();
+  if (!raw.toLowerCase().startsWith("ssh://")) {
+    return null;
+  }
+  let rest = raw.slice("ssh://".length).replace(/\/$/, "");
+  let username = "";
+  const at = rest.lastIndexOf("@");
+  if (at !== -1) {
+    username = rest.slice(0, at);
+    rest = rest.slice(at + 1);
+  }
+  const split = splitHostAndPort(rest);
+  return {
+    username: normalizeUsername(username) ?? "",
+    host: split?.host ?? rest,
+    port:
+      split?.port !== null && split?.port !== undefined
+        ? String(split.port)
+        : "",
+  };
+}
+
+function applySshLaunchPlanFields(
+  endpoint: EndpointDraft,
+  plan: Record<string, unknown> | null,
+): void {
+  if (!plan) {
+    return;
+  }
+  const fields =
+    plan.kind === "open_uri"
+      ? sshFieldsFromUri(asString(plan.uri))
+      : (() => {
+          const args = sshArgsFromLaunchPlan(plan);
+          return args ? sshFieldsFromCliArgs(args) : null;
+        })();
+  if (!fields) {
+    return;
+  }
+  if (fields.username && !endpoint.username.trim()) {
+    endpoint.username = fields.username;
+  }
+  if (fields.port) {
+    endpoint.port = fields.port;
+  }
+  if (!endpoint.host.trim() && !endpoint.ssh_alias.trim() && fields.host) {
+    applyRecentDestination(endpoint, "ssh", fields.host, plan);
+  }
+}
+
 function destinationFromLaunchPlan(
   protocol: Protocol,
   plan: Record<string, unknown> | null,
@@ -1214,6 +1359,9 @@ export function seedDraftFromRecent(recent: RecentLaunch): DeviceFormDraft {
       targetFromRecent(recent).trim() ||
       destinationFromLaunchPlan(recent.protocol, plan);
     applyRecentDestination(endpoint, recent.protocol, target, plan);
+  }
+  if (recent.protocol === "ssh") {
+    applySshLaunchPlanFields(endpoint, plan);
   }
 
   if (recent.protocol === "rdp" && !endpoint.rdp_file_path && !endpoint.host) {
