@@ -2,6 +2,7 @@
 
 pub mod model;
 pub mod protocols;
+pub mod storage;
 
 pub use model::*;
 
