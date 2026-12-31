@@ -235,15 +235,20 @@ function findDevice(deviceId: string): Device {
   return found;
 }
 
-function recordRecent(device: Device, protocol: Protocol): void {
+function recordRecent(
+  device: Device,
+  protocol: Protocol,
+  hostOverride?: string | null,
+): void {
+  const host = hostOverride?.trim() || device.ip_addresses[0] || device.id;
   mockStore.recents = [
     {
       id: `recent-${Date.now()}`,
       device_id: device.id,
       label: device.display_name,
       protocol,
-      target_key: `${protocol}:${device.ip_addresses[0] ?? device.id}`,
-      payload_json: "{}",
+      target_key: `${protocol}:${host}`,
+      payload_json: JSON.stringify({ host, query: host }),
       launched_at: Date.now(),
     },
     ...mockStore.recents,
@@ -402,7 +407,7 @@ export async function launchDevice(
   if (!isTauriRuntime()) {
     const found = findDevice(deviceId);
     const protocol = protocolOverride ?? found.default_protocol;
-    recordRecent(found, protocol);
+    recordRecent(found, protocol, hostOverride);
     const plan = mockLaunchPlan(found, protocol);
     if (hostOverride && plan.kind === "command") {
       plan.args = [hostOverride];
@@ -414,6 +419,60 @@ export async function launchDevice(
     protocolOverride: protocolOverride ?? null,
     hostOverride: hostOverride ?? null,
   });
+}
+
+function recentDestination(recent: RecentLaunch): string {
+  const prefix = `${recent.protocol}:`;
+  if (recent.target_key.startsWith(prefix)) {
+    return recent.target_key.slice(prefix.length);
+  }
+  return recent.target_key;
+}
+
+function recentDirectQuery(recent: RecentLaunch): string {
+  try {
+    const payload = JSON.parse(recent.payload_json) as {
+      query?: string;
+      host?: string;
+      port?: number;
+      username?: string;
+    };
+    if (payload.query?.trim()) {
+      return payload.query.trim();
+    }
+    if (payload.host?.trim()) {
+      const host = payload.host.trim();
+      const withPort = payload.port ? `${host}:${payload.port}` : host;
+      return payload.username?.trim()
+        ? `${payload.username.trim()}@${withPort}`
+        : withPort;
+    }
+  } catch {
+    // Fall through to the recorded target key or label.
+  }
+  return recentDestination(recent) || recent.label;
+}
+
+export async function launchRecent(recentId: string): Promise<LaunchPlan> {
+  if (!isTauriRuntime()) {
+    const recent = mockStore.recents.find((item) => item.id === recentId);
+    if (!recent) {
+      throw new Error(`Recent launch '${recentId}' was not found.`);
+    }
+    if (recent.device_id) {
+      const destination = recentDestination(recent);
+      const device = mockStore.devices.find((item) => item.id === recent.device_id);
+      const hostOverride =
+        device &&
+        (device.ip_addresses.includes(destination) ||
+          device.endpoints.some((endpoint) => endpoint.host === destination))
+          ? destination
+          : null;
+      return launchDevice(recent.device_id, recent.protocol, hostOverride);
+    }
+    return launchDirectQuery(recentDirectQuery(recent), recent.protocol);
+  }
+  return invokeCommand<LaunchPlan>("launch_recent", { recentId });
 }
 
 export async function launchDirectQuery(
@@ -439,7 +498,7 @@ export async function launchDirectQuery(
         label: query,
         protocol,
         target_key: `${protocol}:${query}`,
-        payload_json: "{}",
+        payload_json: JSON.stringify({ query, host: query }),
         launched_at: Date.now(),
       },
       ...mockStore.recents,
