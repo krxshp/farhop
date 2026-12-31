@@ -47,6 +47,7 @@ export type Device = {
   ip_addresses: string[];
   created_at: number;
   updated_at: number;
+  saved?: boolean;
 };
 
 export type RecentLaunch = {

@@ -86,6 +86,7 @@ fn sample_device(id: &str, nickname: Option<&str>, display_name: &str) -> Device
         ip_addresses: vec!["100.64.0.10".to_string(), "192.0.2.10".to_string()],
         created_at: 1_704_067_200_000,
         updated_at: 1_704_067_200_000,
+        saved: false,
     }
 }
 
@@ -110,6 +111,7 @@ fn persisted(device: &Device) -> Device {
     copy.display_name = copy.display_name.trim().to_string();
     copy.online_status = OnlineStatus::Unknown;
     copy.ip_addresses.clear();
+    copy.saved = true;
     copy
 }
 
@@ -202,6 +204,7 @@ fn device_round_trip_covers_endpoints_tags_and_nickname_lookup() {
 
     let loaded = storage.get_device("dev-lab").unwrap().unwrap();
     assert_eq!(loaded, persisted(&device));
+    assert!(loaded.saved);
     assert_eq!(loaded.endpoints.len(), 2);
     assert_eq!(loaded.tags, vec!["gpu".to_string(), "homelab".to_string()]);
 
