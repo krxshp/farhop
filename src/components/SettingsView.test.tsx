@@ -7,6 +7,7 @@ import {
   resetMockBackend,
   saveSettings,
   setMockHotkeyError,
+  setMockUpdateCheckResult,
 } from "../lib/ipc";
 import SettingsView from "./SettingsView";
 
@@ -213,6 +214,36 @@ describe("SettingsView", () => {
     });
     expect(screen.getByTestId("backup-summary")).toHaveTextContent(
       "replaced local data",
+    );
+  });
+
+  it("checks for updates and can install an available build", async () => {
+    await renderSettings();
+
+    expect(screen.getByTestId("update-status")).toHaveTextContent(
+      "Updates install only when you choose",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));
+    expect(await screen.findByTestId("update-status")).toHaveTextContent(
+      "Farhop 0.1.0 is up to date.",
+    );
+
+    setMockUpdateCheckResult({
+      status: "available",
+      current_version: "0.1.0",
+      available_version: "0.2.0",
+      notes: "Synthetic changelog for workstation.example.ts.net",
+      message:
+        "Farhop 0.2.0 is available. Install it when you are ready to restart.",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));
+    expect(await screen.findByTestId("update-notes")).toHaveTextContent(
+      "Synthetic changelog",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Install Update" }));
+    expect(await screen.findByTestId("update-status")).toHaveTextContent(
+      "Restart Farhop to finish updating",
     );
   });
 });

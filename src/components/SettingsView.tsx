@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import {
+  checkForUpdates,
   clearTailscaleApiToken,
   DEFAULT_SETTINGS,
   detectInstalledClients,
@@ -7,6 +8,7 @@ import {
   getSnapshot,
   hasTailscaleApiToken,
   importBackupJson,
+  installUpdate,
   refreshDiscovery,
   saveSettings,
   setTailscaleApiToken,
@@ -20,6 +22,7 @@ import type {
   Protocol,
   ProviderStatus,
   RustDeskUriStyle,
+  UpdateCheckResult,
 } from "../lib/types";
 
 export type SettingsViewProps = {
@@ -199,6 +202,10 @@ export default function SettingsView({ onSettingsChanged }: SettingsViewProps) {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(
+    null,
+  );
+  const [updateBusy, setUpdateBusy] = useState(false);
 
   useThemeEffect(settings?.theme ?? DEFAULT_SETTINGS.theme);
 
@@ -924,11 +931,81 @@ export default function SettingsView({ onSettingsChanged }: SettingsViewProps) {
         <ToggleRow
           id="auto-update-enabled"
           label="Auto-Update checks"
+          description="When enabled, Farhop quietly checks GitHub Releases after launch. It never installs or restarts on its own."
           checked={settings.auto_update_enabled}
           onChange={(checked) =>
             updateSettings({ auto_update_enabled: checked })
           }
         />
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="rounded-lg bg-teal-500 px-3 py-1.5 text-sm font-medium text-slate-950"
+            disabled={updateBusy}
+            onClick={() => {
+              void (async () => {
+                setUpdateBusy(true);
+                try {
+                  setUpdateResult(await checkForUpdates(true));
+                } catch (err: unknown) {
+                  setUpdateResult({
+                    status: "error",
+                    current_version: "unknown",
+                    available_version: null,
+                    notes: null,
+                    message: errorMessage(err, "Could not check for updates"),
+                  });
+                } finally {
+                  setUpdateBusy(false);
+                }
+              })();
+            }}
+          >
+            {updateBusy ? "Checking..." : "Check for Updates"}
+          </button>
+          {updateResult?.status === "available" ? (
+            <button
+              type="button"
+              className="rounded-lg border border-slate-600 px-3 py-1.5 text-sm"
+              disabled={updateBusy}
+              onClick={() => {
+                void (async () => {
+                  setUpdateBusy(true);
+                  try {
+                    setUpdateResult(await installUpdate());
+                  } catch (err: unknown) {
+                    setUpdateResult({
+                      status: "error",
+                      current_version:
+                        updateResult.current_version ?? "unknown",
+                      available_version: updateResult.available_version,
+                      notes: updateResult.notes,
+                      message: errorMessage(err, "Could not install update"),
+                    });
+                  } finally {
+                    setUpdateBusy(false);
+                  }
+                })();
+              }}
+            >
+              Install Update
+            </button>
+          ) : null}
+        </div>
+        <p
+          className="mt-2 text-sm text-slate-300"
+          data-testid="update-status"
+          role="status"
+        >
+          {updateResult
+            ? updateResult.message
+            : "Updates install only when you choose. Restart Farhop after an install to finish."}
+        </p>
+        {updateResult?.notes ? (
+          <p className="mt-1 text-xs text-slate-400" data-testid="update-notes">
+            {updateResult.notes}
+          </p>
+        ) : null}
       </section>
     </section>
   );
