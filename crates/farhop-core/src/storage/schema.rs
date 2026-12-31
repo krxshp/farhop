@@ -4,7 +4,7 @@ use rusqlite::Connection;
 
 use super::error::StorageError;
 
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 
 const MIGRATION_V1: &str = r#"
 CREATE TABLE devices (
@@ -62,7 +62,7 @@ CREATE INDEX idx_device_tags_tag_id ON device_tags (tag_id);
 
 CREATE TABLE recent_launches (
     id TEXT PRIMARY KEY,
-    device_id TEXT REFERENCES devices(id) ON DELETE SET NULL,
+    device_id TEXT,
     label TEXT NOT NULL,
     protocol TEXT NOT NULL,
     target_key TEXT NOT NULL,
@@ -97,13 +97,45 @@ CREATE TABLE settings (
 );
 "#;
 
+/// Recents keep inventory ids for discovered machines that are not in `devices`.
+/// The original foreign key rejected those ids, so v2 stores `device_id` as plain text.
+const MIGRATION_V2: &str = r#"
+CREATE TABLE recent_launches_v2 (
+    id TEXT PRIMARY KEY,
+    device_id TEXT,
+    label TEXT NOT NULL,
+    protocol TEXT NOT NULL,
+    target_key TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    launched_at INTEGER NOT NULL,
+    UNIQUE (protocol, target_key)
+);
+
+INSERT INTO recent_launches_v2 (
+    id, device_id, label, protocol, target_key, payload_json, launched_at
+)
+SELECT id, device_id, label, protocol, target_key, payload_json, launched_at
+FROM recent_launches;
+
+DROP TABLE recent_launches;
+ALTER TABLE recent_launches_v2 RENAME TO recent_launches;
+
+CREATE INDEX IF NOT EXISTS idx_recent_launches_launched_at
+    ON recent_launches (launched_at DESC);
+"#;
+
 pub(crate) fn migrate(conn: &Connection) -> Result<(), StorageError> {
-    let version: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let mut version: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if version > SCHEMA_VERSION {
         return Err(StorageError::UnsupportedSchemaVersion(version));
     }
     if version < 1 {
         conn.execute_batch(MIGRATION_V1)?;
+        conn.pragma_update(None, "user_version", 1)?;
+        version = 1;
+    }
+    if version < 2 {
+        conn.execute_batch(MIGRATION_V2)?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     Ok(())
