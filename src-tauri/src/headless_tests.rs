@@ -5,15 +5,17 @@ use std::sync::Mutex;
 
 use farhop_core::launcher::LaunchPlan;
 use farhop_core::model::{
-    Device, DeviceEndpoint, DeviceSource, DiscoveryRecord, OnlineStatus, OsHint, Protocol,
-    RecentLaunch,
+    AppSettings, Device, DeviceEndpoint, DeviceSource, DiscoveryRecord, NetworkRoutePreference,
+    OnlineStatus, OsHint, Protocol, RecentLaunch,
 };
 use farhop_core::secrets::MemorySecretStore;
 use farhop_core::status::StatusQuery;
 use uuid::Uuid;
 
 use crate::smoke::{smoke_test_enabled, SMOKE_TEST_ENV};
-use crate::state::{resolve_data_dir, AppState, DATA_DIR_ENV, DRY_RUN_ENV};
+use crate::state::{
+    resolve_data_dir, settings_need_inventory_refresh, AppState, DATA_DIR_ENV, DRY_RUN_ENV,
+};
 use crate::tray::{build_tray_menu_model, tray_recent_can_launch};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
@@ -824,5 +826,229 @@ async fn wait_and_connect_times_out_when_synthetic_host_stays_unreachable() {
         .await
         .unwrap();
     assert!(!ready);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn isolated_discovery_settings() -> AppSettings {
+    AppSettings {
+        tailscale_cli_enabled: false,
+        tailscale_api_enabled: false,
+        mdns_enabled: false,
+        ssh_config_enabled: false,
+        online_status_enabled: false,
+        rdp_folders: Vec::new(),
+        ..AppSettings::default()
+    }
+}
+
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime")
+        .block_on(future)
+}
+
+fn mark_cached_status(state: &AppState, device_id: &str, status: OnlineStatus) {
+    let mut devices = state
+        .devices
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let device = devices
+        .iter_mut()
+        .find(|device| device.id == device_id)
+        .expect("cached device");
+    device.online_status = status;
+}
+
+fn find_cached<'a>(devices: &'a [Device], device_id: &str) -> &'a Device {
+    devices
+        .iter()
+        .find(|device| device.id == device_id)
+        .expect("cached device")
+}
+
+#[test]
+fn discovery_settings_changes_need_inventory_refresh() {
+    let previous = isolated_discovery_settings();
+    let mut next = previous.clone();
+    next.theme = "dark".to_string();
+    assert!(!settings_need_inventory_refresh(&previous, &next));
+
+    next = previous.clone();
+    next.preferred_route = NetworkRoutePreference::Lan;
+    assert!(settings_need_inventory_refresh(&previous, &next));
+
+    next = previous.clone();
+    next.rdp_folders = vec!["C:/rdp-profiles".to_string()];
+    assert!(settings_need_inventory_refresh(&previous, &next));
+
+    next = previous.clone();
+    next.ssh_config_enabled = true;
+    assert!(settings_need_inventory_refresh(&previous, &next));
+
+    next = previous.clone();
+    next.mdns_enabled = true;
+    assert!(settings_need_inventory_refresh(&previous, &next));
+}
+
+#[test]
+fn saving_rdp_folder_settings_rebuilds_inventory() {
+    let (state, dir) = temp_state();
+    let rdp_dir = dir.join("rdp-profiles");
+    std::fs::create_dir_all(&rdp_dir).unwrap();
+    std::fs::write(
+        rdp_dir.join("lab-box.rdp"),
+        "full address:s:192.0.2.80\r\nusername:s:demo\r\n",
+    )
+    .unwrap();
+
+    let previous = isolated_discovery_settings();
+    state.save_settings(&previous).unwrap();
+    state.rebuild_from_storage().unwrap();
+    assert!(state.cached_devices().is_empty());
+
+    let mut next = previous.clone();
+    next.rdp_folders = vec![rdp_dir.to_string_lossy().into_owned()];
+    state.save_settings(&next).unwrap();
+    let refreshed = block_on(state.refresh_inventory_after_settings(&previous, &next)).unwrap();
+    assert!(refreshed);
+
+    let devices = state.cached_devices();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].display_name, "192.0.2.80");
+    assert!(devices[0]
+        .endpoints
+        .iter()
+        .any(|endpoint| endpoint.host.as_deref() == Some("192.0.2.80")));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn preferred_route_settings_rebuild_reorders_cached_addresses() {
+    let (state, dir) = temp_state();
+    let previous = isolated_discovery_settings();
+    state.save_settings(&previous).unwrap();
+
+    state
+        .storage
+        .replace_discovery_cache(
+            DeviceSource::Tailscale,
+            &[DiscoveryRecord {
+                source: DeviceSource::Tailscale,
+                source_key: "nLAB0001".to_string(),
+                hostname: Some("lab-box".to_string()),
+                dns_name: Some("lab-box.example.ts.net".to_string()),
+                ip_addresses: vec!["100.64.0.20".to_string()],
+                os_hint: Some(OsHint::Linux),
+                online: true,
+                last_seen_at: Some(1),
+                services: vec!["ssh".to_string()],
+                ports: vec![22],
+                tags: Vec::new(),
+                username: None,
+            }],
+        )
+        .unwrap();
+    state
+        .storage
+        .replace_discovery_cache(
+            DeviceSource::Mdns,
+            &[DiscoveryRecord {
+                source: DeviceSource::Mdns,
+                source_key: "lab-box.local".to_string(),
+                hostname: Some("lab-box".to_string()),
+                dns_name: Some("lab-box.local".to_string()),
+                ip_addresses: vec!["192.0.2.80".to_string()],
+                os_hint: Some(OsHint::Linux),
+                online: true,
+                last_seen_at: Some(1),
+                services: vec!["ssh".to_string()],
+                ports: vec![22],
+                tags: vec!["lan".to_string()],
+                username: None,
+            }],
+        )
+        .unwrap();
+
+    let mut next = previous.clone();
+    next.preferred_route = NetworkRoutePreference::Lan;
+    state.save_settings(&next).unwrap();
+    state.rebuild_from_storage().unwrap();
+    let devices = state.cached_devices();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(
+        devices[0].ip_addresses.first().map(String::as_str),
+        Some("192.0.2.80")
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn pin_and_hide_preserve_live_online_status() {
+    let (state, dir) = temp_state();
+    state
+        .storage
+        .upsert_device(&sample_device(
+            "dev-lab-box",
+            "lab-box",
+            "192.0.2.80",
+            false,
+        ))
+        .unwrap();
+    state.rebuild_from_storage().unwrap();
+    mark_cached_status(&state, "dev-lab-box", OnlineStatus::Online);
+
+    state
+        .storage
+        .set_device_pinned("dev-lab-box", true)
+        .unwrap();
+    state.rebuild_from_storage().unwrap();
+    let devices = state.cached_devices();
+    let pinned = find_cached(&devices, "dev-lab-box");
+    assert!(pinned.pinned);
+    assert_eq!(pinned.online_status, OnlineStatus::Online);
+
+    state
+        .storage
+        .set_device_hidden("dev-lab-box", true)
+        .unwrap();
+    state.rebuild_from_storage().unwrap();
+    let devices = state.cached_devices();
+    let hidden = find_cached(&devices, "dev-lab-box");
+    assert!(hidden.hidden);
+    assert_eq!(hidden.online_status, OnlineStatus::Online);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn mdns_updates_refresh_cached_inventory() {
+    let (state, dir) = temp_state();
+    let mut settings = isolated_discovery_settings();
+    settings.mdns_enabled = true;
+    state.storage.save_settings(&settings).unwrap();
+    assert!(state.cached_devices().is_empty());
+
+    state
+        .apply_mdns_records(&[DiscoveryRecord {
+            source: DeviceSource::Mdns,
+            source_key: "lab-box.local".to_string(),
+            hostname: Some("lab-box".to_string()),
+            dns_name: Some("lab-box.local".to_string()),
+            ip_addresses: vec!["192.0.2.80".to_string()],
+            os_hint: Some(OsHint::Linux),
+            online: true,
+            last_seen_at: Some(1),
+            services: vec!["ssh".to_string()],
+            ports: vec![22],
+            tags: vec!["lan".to_string()],
+            username: None,
+        }])
+        .unwrap();
+
+    let devices = state.cached_devices();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].display_name, "lab-box");
+    assert_eq!(devices[0].online_status, OnlineStatus::Online);
     let _ = std::fs::remove_dir_all(dir);
 }
