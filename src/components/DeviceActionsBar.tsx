@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   copySshCommand,
+  getSettings,
   launchDevice,
   listDevices,
   probeDevicePorts,
@@ -44,6 +45,7 @@ export default function DeviceActionsBar({
   const [waitAndConnect, setWaitAndConnect] = useState(false);
   const [ports, setPorts] = useState<PortProbeResult[] | null>(null);
   const [probing, setProbing] = useState(false);
+  const [portProbingEnabled, setPortProbingEnabled] = useState(false);
   const [hostOverride, setHostOverride] = useState<string | null>(null);
   const cancelWait = useRef(false);
   const copyTimer = useRef<number | null>(null);
@@ -62,7 +64,20 @@ export default function DeviceActionsBar({
   ];
 
   useEffect(() => {
+    let cancelled = false;
+    void getSettings()
+      .then((settings) => {
+        if (!cancelled) {
+          setPortProbingEnabled(settings.port_probing_enabled);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPortProbingEnabled(false);
+        }
+      });
     return () => {
+      cancelled = true;
       cancelWait.current = true;
       if (copyTimer.current) {
         window.clearTimeout(copyTimer.current);
@@ -176,6 +191,13 @@ export default function DeviceActionsBar({
   }
 
   async function onDetectPorts() {
+    if (!portProbingEnabled) {
+      setPorts(null);
+      setStatus(
+        "Port probing is off. Turn on Opt-in LAN Port Probing in Settings to detect ports.",
+      );
+      return;
+    }
     setProbing(true);
     try {
       const found = await probeDevicePorts(device.id, hostOverride);
@@ -186,6 +208,7 @@ export default function DeviceActionsBar({
           : "No remote ports were detected.",
       );
     } catch (error) {
+      setPorts(null);
       setStatus(
         error instanceof Error ? error.message : "Port detection failed.",
       );
@@ -297,14 +320,16 @@ export default function DeviceActionsBar({
           </>
         ) : null}
 
-        <button
-          type="button"
-          className="rounded-md border border-slate-700 px-3 py-1 text-sm"
-          onClick={() => void onDetectPorts()}
-          disabled={probing}
-        >
-          {probing ? "Detecting Ports..." : "Detect Ports"}
-        </button>
+        {portProbingEnabled ? (
+          <button
+            type="button"
+            className="rounded-md border border-slate-700 px-3 py-1 text-sm"
+            onClick={() => void onDetectPorts()}
+            disabled={probing}
+          >
+            {probing ? "Detecting Ports..." : "Detect Ports"}
+          </button>
+        ) : null}
 
         <button
           type="button"
