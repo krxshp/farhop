@@ -295,7 +295,17 @@ export default function QuickSwitcher() {
     if (device.mac_address) {
       actions.push({ id: "wol", label: "Wake-on-LAN" });
     }
-    actions.push({ id: "copy-address", label: "Copy Address" });
+    if (addresses.length > 1) {
+      for (const address of addresses) {
+        actions.push({
+          id: `copy-address-${address}`,
+          label: `Copy ${address}`,
+          hint: "Copy",
+        });
+      }
+    } else {
+      actions.push({ id: "copy-address", label: "Copy Address" });
+    }
     actions.push({ id: "copy-ssh", label: "Copy SSH Command" });
     actions.push({
       id: "pin",
@@ -448,6 +458,11 @@ export default function QuickSwitcher() {
               error instanceof Error ? error.message : "Wake-on-LAN failed",
           });
         }
+        return;
+      }
+      if (action.id.startsWith("copy-address-")) {
+        const address = action.id.slice("copy-address-".length);
+        await copyText(address, "Address copied");
         return;
       }
       if (action.id === "copy-address") {

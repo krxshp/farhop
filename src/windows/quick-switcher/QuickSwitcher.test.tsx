@@ -196,6 +196,84 @@ describe("QuickSwitcher", () => {
     );
   });
 
+  it("copies each unique address for a merged machine", async () => {
+    await upsertDevice({
+      id: "dev-lab-box",
+      nickname: "lab-box",
+      display_name: "lab-box",
+      os_hint: "linux",
+      default_protocol: "ssh",
+      pinned: false,
+      hidden: false,
+      mac_address: null,
+      wol_broadcast: null,
+      notes: null,
+      endpoints: [
+        {
+          id: "dev-lab-box-tailscale",
+          device_id: "dev-lab-box",
+          protocol: "ssh",
+          host: "100.64.0.10",
+          port: 22,
+          username: "demo",
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: null,
+          source: "tailscale",
+          source_key: "node-lab-box",
+          is_primary: true,
+        },
+        {
+          id: "dev-lab-box-lan",
+          device_id: "dev-lab-box",
+          protocol: "ssh",
+          host: "192.0.2.10",
+          port: 22,
+          username: "demo",
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: null,
+          source: "mdns",
+          source_key: "lab-box.local",
+          is_primary: false,
+        },
+      ],
+      tags: ["lab"],
+      online_status: "online",
+      ip_addresses: ["100.64.0.10", "192.0.2.10"],
+      created_at: 1,
+      updated_at: 1,
+    });
+    dispatchMockAppEvent("farhop://devices-updated", await listDevices());
+
+    const input = await renderSwitcher();
+    fireEvent.change(input, { target: { value: "lab-box" } });
+    expect(await screen.findByText("lab-box")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "k", ctrlKey: true });
+    expect(await screen.findByText("Use 100.64.0.10")).toBeInTheDocument();
+    expect(screen.getByText("Use 192.0.2.10")).toBeInTheDocument();
+    expect(screen.getByText("Copy 100.64.0.10")).toBeInTheDocument();
+    expect(screen.getByText("Copy 192.0.2.10")).toBeInTheDocument();
+    expect(screen.queryByText("Copy Address")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Copy 192.0.2.10"));
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith("192.0.2.10");
+    });
+    expect(await screen.findByTestId("switcher-toast")).toHaveTextContent(
+      "Address copied",
+    );
+
+    fireEvent.click(screen.getByText("Copy 100.64.0.10"));
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith("100.64.0.10");
+    });
+  });
+
   it("sends Wake-on-LAN when a MAC address is present", async () => {
     const devices = await listDevices();
     const workstation = devices.find((item) => item.id === "dev-workstation");
