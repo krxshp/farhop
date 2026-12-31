@@ -280,6 +280,33 @@ describe("parseDirectConnectPreview", () => {
         port: 5900,
       }),
     );
+    expect(parseDirectConnectPreview("rdp://192.0.2.10")).toEqual(
+      expect.objectContaining({
+        kind: "rdp",
+        protocol: "rdp",
+        host: "192.0.2.10",
+        port: null,
+        username: null,
+        needsProtocolPick: false,
+      }),
+    );
+    expect(parseDirectConnectPreview("rdp://alex@192.0.2.10")).toEqual(
+      expect.objectContaining({
+        kind: "rdp",
+        protocol: "rdp",
+        host: "192.0.2.10",
+        username: "alex",
+        label: "alex@192.0.2.10",
+      }),
+    );
+    expect(parseDirectConnectPreview("rdp://192.0.2.10:3389")).toEqual(
+      expect.objectContaining({
+        kind: "rdp",
+        protocol: "rdp",
+        host: "192.0.2.10",
+        port: 3389,
+      }),
+    );
     expect(parseDirectConnectPreview("alex@192.0.2.50:2222")).toEqual(
       expect.objectContaining({
         kind: "userhost",
