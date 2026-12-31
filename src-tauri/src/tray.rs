@@ -12,7 +12,10 @@ use crate::windows;
 /// Stable tray icon id used when rebuilding the menu.
 pub const TRAY_ID: &str = "main-tray";
 
-const TRAY_ICON_PNG: &[u8] = include_bytes!("../icons/tray.png");
+#[cfg(target_os = "macos")]
+const TRAY_ICON_PNG: &[u8] = include_bytes!("../icons/tray@2x.png");
+#[cfg(not(target_os = "macos"))]
+const TRAY_ICON_PNG: &[u8] = include_bytes!("../icons/tray-windows@2x.png");
 
 /// Pure tray menu model used by the native menu and headless tests.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,9 +83,12 @@ fn device_label(device: &Device) -> String {
 pub fn setup_tray<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Result<(), String> {
     let menu = build_native_menu(app, state)?;
     let icon = Image::from_bytes(TRAY_ICON_PNG).map_err(|err| err.to_string())?;
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon_templated(icon)
-        .tooltip("Farhop")
+    let tray = TrayIconBuilder::with_id(TRAY_ID);
+    #[cfg(target_os = "macos")]
+    let tray = tray.icon_templated(icon);
+    #[cfg(not(target_os = "macos"))]
+    let tray = tray.icon(icon);
+    tray.tooltip("Farhop")
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| {
