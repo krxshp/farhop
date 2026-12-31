@@ -78,6 +78,7 @@ fn saved_studio() -> Device {
         ip_addresses: vec!["100.64.0.10".to_string()],
         created_at: 1_704_067_200_000,
         updated_at: 1_704_067_200_000,
+        saved: true,
     }
 }
 
@@ -204,6 +205,7 @@ fn merges_tailscale_mdns_ssh_config_and_saved_device() {
     assert_eq!(devices.len(), 1);
     let merged = &devices[0];
     assert_eq!(merged.id, "saved-studio");
+    assert!(merged.saved);
     assert!(merged.ip_addresses.contains(&"100.64.0.10".to_string()));
     assert!(merged.ip_addresses.contains(&"192.0.2.50".to_string()));
     assert!(merged.endpoints.iter().any(|endpoint| {
@@ -420,6 +422,7 @@ fn offline_transition_when_live_source_goes_offline() {
     let devices = reconcile_devices(&[], &offline, &[], NetworkRoutePreference::Auto);
     assert_eq!(devices[0].online_status, OnlineStatus::Offline);
     assert_eq!(devices[0].id, "discovered:tailscale:nLINUX000001");
+    assert!(!devices[0].saved);
 }
 
 #[test]
@@ -654,6 +657,7 @@ fn discovered_ids_stay_stable_across_refreshes() {
     assert_eq!(first[0].id, "discovered:mdns:mac-mini.local");
     assert_eq!(first[0].id, second[0].id);
     assert_eq!(first[0].default_protocol, Protocol::Vnc);
+    assert!(!first[0].saved);
 }
 
 #[test]
