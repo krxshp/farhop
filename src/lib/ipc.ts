@@ -136,6 +136,7 @@ type MockStore = {
   recents: RecentLaunch[];
   settings: AppSettings;
   tokenSet: boolean;
+  hotkeyError: string | null;
 };
 
 function createMockStore(): MockStore {
@@ -162,6 +163,7 @@ function createMockStore(): MockStore {
       preferred_apps: { ...DEFAULT_SETTINGS.preferred_apps },
     },
     tokenSet: false,
+    hotkeyError: null,
   };
 }
 
@@ -169,6 +171,10 @@ let mockStore = createMockStore();
 
 export function resetMockBackend(): void {
   mockStore = createMockStore();
+}
+
+export function setMockHotkeyError(error: string | null): void {
+  mockStore.hotkeyError = error;
 }
 
 function isTauriRuntime(): boolean {
@@ -262,7 +268,7 @@ export async function getSnapshot(): Promise<AppSnapshot> {
         },
       ],
       settings: mockStore.settings,
-      hotkeyError: null,
+      hotkeyError: mockStore.hotkeyError,
       hasTailscaleApiToken: mockStore.tokenSet,
     };
   }
