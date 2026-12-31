@@ -524,6 +524,7 @@ fn merge_saved_device(
     let mut endpoints = saved.endpoints.clone();
     for endpoint in discovered_endpoints(records, &device.id, preferred_route, &device.ip_addresses)
     {
+        fill_matching_empty_username(&mut endpoints, &endpoint);
         push_endpoint(&mut endpoints, endpoint);
     }
     mark_primary_endpoint(&mut endpoints, device.default_protocol);
@@ -781,6 +782,27 @@ fn push_endpoint(endpoints: &mut Vec<DeviceEndpoint>, candidate: DeviceEndpoint)
         return;
     }
     endpoints.push(candidate);
+}
+
+/// Copies a rediscovered SSH or RDP username onto a matching saved endpoint
+/// only when the saved username is missing. A username the user already saved
+/// stays unchanged.
+fn fill_matching_empty_username(endpoints: &mut [DeviceEndpoint], discovered: &DeviceEndpoint) {
+    let Some(discovered_username) = nonempty_username(discovered.username.as_deref()) else {
+        return;
+    };
+    let identity = endpoint_identity(discovered);
+    for existing in endpoints.iter_mut() {
+        if endpoint_identity(existing) == identity
+            && nonempty_username(existing.username.as_deref()).is_none()
+        {
+            existing.username = Some(discovered_username.to_string());
+        }
+    }
+}
+
+fn nonempty_username(username: Option<&str>) -> Option<&str> {
+    username.map(str::trim).filter(|value| !value.is_empty())
 }
 
 fn endpoint_identity(
