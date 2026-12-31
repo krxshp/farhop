@@ -871,6 +871,62 @@ fn copy_ssh_and_probe_honor_selected_synthetic_address() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[tokio::test]
+async fn probe_device_ports_refuses_when_opt_in_probing_is_off() {
+    let (state, dir) = temp_state();
+    let device = sample_device("dev-probe-off", "lab-box", "192.0.2.10", false);
+    save_and_rebuild(&state, &device);
+
+    assert!(!state.settings().unwrap().port_probing_enabled);
+    let error = state
+        .probe_device_ports(&device.id, Some("192.0.2.10"))
+        .await
+        .expect_err("probing stays off by default");
+    assert!(error.contains("Port probing is off"));
+    assert!(!error.contains("No remote ports were detected"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn probe_host_honors_selected_address_when_port_probing_is_on() {
+    let (state, dir) = temp_state();
+    let mut settings = state.settings().unwrap();
+    settings.port_probing_enabled = true;
+    state.save_settings(&settings).unwrap();
+
+    let device = merged_address_device();
+    save_and_rebuild(&state, &device);
+
+    assert!(state.settings().unwrap().port_probing_enabled);
+    let selected = state
+        .probe_host_for_device(&device, Some("192.0.2.10"))
+        .expect("selected probe host");
+    assert_eq!(selected, "192.0.2.10");
+    let preferred = state
+        .probe_host_for_device(&device, None)
+        .expect("preferred probe host");
+    assert_eq!(preferred, "100.64.0.10");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn probe_device_ports_uses_selected_synthetic_address_when_enabled() {
+    let (state, dir) = temp_state();
+    let mut settings = state.settings().unwrap();
+    settings.port_probing_enabled = true;
+    state.save_settings(&settings).unwrap();
+
+    let device = merged_address_device();
+    save_and_rebuild(&state, &device);
+
+    let found = state
+        .probe_device_ports(&device.id, Some("192.0.2.10"))
+        .await
+        .expect("enabled Detect Ports still probes the selected host");
+    assert!(found.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn rdp_only_device(id: &str, name: &str, host: &str) -> Device {
     let mut device = sample_device(id, name, host, false);
     device.os_hint = Some(OsHint::Windows);

@@ -678,6 +678,11 @@ export async function probeDevicePorts(
   hostOverride?: string | null,
 ): Promise<PortProbeResult[]> {
   if (!isTauriRuntime()) {
+    if (!mockStore.settings.port_probing_enabled) {
+      throw new Error(
+        "Port probing is off. Turn on Opt-in LAN Port Probing in Settings to detect ports.",
+      );
+    }
     const found = findDevice(deviceId);
     return [
       {
