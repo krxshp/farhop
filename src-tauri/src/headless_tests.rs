@@ -895,6 +895,7 @@ fn preferred_route_settings_rebuild_reorders_cached_addresses() {
                 services: vec!["ssh".to_string()],
                 ports: vec![22],
                 tags: Vec::new(),
+                username: None,
             }],
         )
         .unwrap();
@@ -914,6 +915,7 @@ fn preferred_route_settings_rebuild_reorders_cached_addresses() {
                 services: vec!["ssh".to_string()],
                 ports: vec![22],
                 tags: vec!["lan".to_string()],
+                username: None,
             }],
         )
         .unwrap();
@@ -989,6 +991,7 @@ fn mdns_updates_refresh_cached_inventory() {
             services: vec!["ssh".to_string()],
             ports: vec![22],
             tags: vec!["lan".to_string()],
+            username: None,
         }])
         .unwrap();
 
