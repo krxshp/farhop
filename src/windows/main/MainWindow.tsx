@@ -29,6 +29,7 @@ import DeviceInspector from "./DeviceInspector";
 import DeviceList from "./DeviceList";
 import {
   filterAndSortDevices,
+  filterRecents,
   parseNavigateSection,
   visibleRecents,
   type SidebarView,
@@ -75,6 +76,7 @@ export default function MainWindow() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortMode>("default");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedRecentId, setSelectedRecentId] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
@@ -173,9 +175,16 @@ export default function MainWindow() {
     () => visibleRecents(recents, devices, showHidden),
     [devices, recents, showHidden],
   );
+  const listedRecents = useMemo(
+    () => filterRecents(shownRecents, query),
+    [query, shownRecents],
+  );
 
   const selectedDevice = visible.find((item) => item.id === selectedId) ?? null;
   const visibleSelectedId = selectedDevice?.id ?? null;
+  const selectedRecent =
+    listedRecents.find((item) => item.id === selectedRecentId) ?? null;
+  const visibleSelectedRecentId = selectedRecent?.id ?? null;
 
   const existingNicknames = useMemo(
     () =>
@@ -200,6 +209,26 @@ export default function MainWindow() {
       setSelectedId(visible[nextIndex]?.id ?? null);
     },
     [selectedId, visible],
+  );
+
+  const moveRecentSelection = useCallback(
+    (delta: number) => {
+      if (listedRecents.length === 0) {
+        return;
+      }
+      const currentIndex = listedRecents.findIndex(
+        (item) => item.id === selectedRecentId,
+      );
+      const nextIndex =
+        currentIndex < 0
+          ? delta > 0
+            ? 0
+            : listedRecents.length - 1
+          : (currentIndex + delta + listedRecents.length) %
+            listedRecents.length;
+      setSelectedRecentId(listedRecents[nextIndex]?.id ?? null);
+    },
+    [listedRecents, selectedRecentId],
   );
 
   const connectDevice = useCallback(
@@ -254,7 +283,30 @@ export default function MainWindow() {
       return;
     }
 
-    if (view.kind === "settings" || view.kind === "recents") {
+    if (view.kind === "settings") {
+      return;
+    }
+
+    const searchFocused = target === searchRef.current;
+    if (view.kind === "recents") {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        moveRecentSelection(1);
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        moveRecentSelection(-1);
+        return;
+      }
+      if (
+        event.key === "Enter" &&
+        selectedRecent &&
+        (!typing || searchFocused)
+      ) {
+        event.preventDefault();
+        void launchRecent(selectedRecent);
+      }
       return;
     }
 
@@ -268,7 +320,6 @@ export default function MainWindow() {
       moveSelection(-1);
       return;
     }
-    const searchFocused = target === searchRef.current;
     if (event.key === "Enter" && selectedDevice && (!typing || searchFocused)) {
       event.preventDefault();
       void connectDevice(selectedDevice);
@@ -414,11 +465,13 @@ export default function MainWindow() {
             query={query}
             sort={sort}
             selectedId={visibleSelectedId}
+            selectedRecentId={visibleSelectedRecentId}
             showOnboarding={onboardingVisible}
             searchRef={searchRef}
             onQueryChange={setQuery}
             onSortChange={setSort}
             onSelectDevice={setSelectedId}
+            onSelectRecent={setSelectedRecentId}
             onConnectDevice={(device) => void connectDevice(device)}
             onAddDevice={() =>
               setForm({ mode: "add", device: null, seed: null })
