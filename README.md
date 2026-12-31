@@ -126,9 +126,9 @@ you prefer it.
 
 **SSH.** Install the Windows OpenSSH Client optional feature so `ssh.exe`
 exists. If Windows Terminal is installed, Farhop opens a new tab with
-`wt.exe new-tab -- ssh ...`. Otherwise it runs OpenSSH `ssh.exe` directly.
-Windows does not treat `ssh://` as a built-in handler the way some Mac
-terminals do.
+`wt.exe new-tab -- ssh ...`. Otherwise it opens a new console window for
+OpenSSH `ssh.exe`. Windows does not treat `ssh://` as a built-in handler
+the way some Mac terminals do.
 
 **VNC.** Windows has no built-in VNC viewer. Install RealVNC, TigerVNC,
 TightVNC, or UltraVNC, then set the preferred VNC app in Settings if

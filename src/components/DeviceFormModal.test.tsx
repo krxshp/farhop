@@ -51,10 +51,9 @@ const recent: RecentLaunch = {
   protocol: "vnc",
   target_key: "vnc:192.0.2.25",
   payload_json: JSON.stringify({
-    host: "192.0.2.25",
-    port: 5900,
-    username: "demo",
-    os_hint: "macos",
+    kind: "open_uri",
+    uri: "vnc://192.0.2.25",
+    app: null,
   }),
   launched_at: 2,
 };
@@ -190,7 +189,7 @@ describe("DeviceFormModal", () => {
     );
     expect(screen.getByLabelText("Display Name")).toHaveValue("Studio Mac");
     expect(screen.getByLabelText("VNC Host")).toHaveValue("192.0.2.25");
-    expect(screen.getByLabelText("VNC Username")).toHaveValue("demo");
+    expect(screen.getByLabelText("VNC Username")).toHaveValue("");
   });
 
   it("shows a non-blocking secret warning for custom URLs", () => {
