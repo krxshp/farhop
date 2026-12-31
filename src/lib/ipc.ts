@@ -12,6 +12,7 @@ import type {
   RecentLaunch,
   UpdateCheckResult,
 } from "./types";
+import { dispatchMockAppEvent } from "./events";
 import {
   queryIsDirectAddressOrUrl,
   queryMatchesHiddenDeviceName,
@@ -210,6 +211,57 @@ let mockStore = createMockStore();
 
 export function resetMockBackend(): void {
   mockStore = createMockStore();
+}
+
+const MOCK_API_ONLY_DEVICE_ID = "dev-lab-jump";
+
+function mockApiOnlyDevice(): Device {
+  return device(
+    MOCK_API_ONLY_DEVICE_ID,
+    "lab-jump",
+    "linux",
+    "ssh",
+    "192.0.2.10",
+    false,
+    "online",
+    "tailscale",
+    "nLabJump01CNTRL",
+  );
+}
+
+function cloneMockDevices(): Device[] {
+  return mockStore.devices.map((item) => ({
+    ...item,
+    endpoints: item.endpoints.map((entry) => ({ ...entry })),
+    tags: [...item.tags],
+    ip_addresses: [...item.ip_addresses],
+  }));
+}
+
+function syncMockTailscaleApiInventory(): boolean {
+  const shouldShow =
+    mockStore.settings.tailscale_api_enabled && mockStore.tokenSet;
+  const hasApiOnly = mockStore.devices.some(
+    (item) => item.id === MOCK_API_ONLY_DEVICE_ID,
+  );
+  if (shouldShow && !hasApiOnly) {
+    mockStore.devices = [...mockStore.devices, mockApiOnlyDevice()];
+    return true;
+  }
+  if (!shouldShow && hasApiOnly) {
+    mockStore.devices = mockStore.devices.filter(
+      (item) => item.id !== MOCK_API_ONLY_DEVICE_ID,
+    );
+    return true;
+  }
+  return false;
+}
+
+function emitMockInventoryIfChanged(changed: boolean): void {
+  if (!changed) {
+    return;
+  }
+  dispatchMockAppEvent("farhop://devices-updated", cloneMockDevices());
 }
 
 export function seedMockDevice(deviceRecord: Device): void {
@@ -674,6 +726,7 @@ export async function saveSettings(
 ): Promise<AppSettings> {
   if (!isTauriRuntime()) {
     mockStore.settings = settings;
+    emitMockInventoryIfChanged(syncMockTailscaleApiInventory());
     return settings;
   }
   return invokeCommand<AppSettings>("save_settings", { settings });
@@ -685,6 +738,7 @@ export async function setTailscaleApiToken(token: string): Promise<void> {
       throw new Error("Tailscale API token cannot be empty.");
     }
     mockStore.tokenSet = true;
+    emitMockInventoryIfChanged(syncMockTailscaleApiInventory());
     return;
   }
   await invokeCommand("set_tailscale_api_token", { token });
@@ -693,6 +747,7 @@ export async function setTailscaleApiToken(token: string): Promise<void> {
 export async function clearTailscaleApiToken(): Promise<void> {
   if (!isTauriRuntime()) {
     mockStore.tokenSet = false;
+    emitMockInventoryIfChanged(syncMockTailscaleApiInventory());
     return;
   }
   await invokeCommand("clear_tailscale_api_token");

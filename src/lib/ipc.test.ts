@@ -11,6 +11,7 @@ import {
   resetMockBackend,
   saveSettings,
   setTailscaleApiToken,
+  clearTailscaleApiToken,
   hasTailscaleApiToken,
   checkForUpdates,
   installUpdate,
@@ -163,6 +164,23 @@ describe("mock backend", () => {
     const snapshot = await getSnapshot();
     expect(snapshot.hasTailscaleApiToken).toBe(true);
     expect(JSON.stringify(snapshot)).not.toContain("tskey-example");
+  });
+
+  it("adds and removes the synthetic API machine when the token changes", async () => {
+    const settings = await getSnapshot().then((item) => item.settings);
+    await saveSettings({ ...settings, tailscale_api_enabled: true });
+    await setTailscaleApiToken("tskey-example");
+    const withToken = await listDevices();
+    expect(withToken.map((item) => item.display_name)).toContain("lab-jump");
+    expect(
+      withToken.find((item) => item.display_name === "lab-jump")?.ip_addresses,
+    ).toEqual(["192.0.2.10"]);
+
+    await clearTailscaleApiToken();
+    const afterClear = await listDevices();
+    expect(afterClear.map((item) => item.display_name)).not.toContain(
+      "lab-jump",
+    );
   });
 
   it("persists settings in the mock store", async () => {

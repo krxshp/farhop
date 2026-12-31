@@ -337,13 +337,22 @@ pub async fn save_settings(
 }
 
 #[tauri::command]
-pub fn set_tailscale_api_token(state: State<'_, AppState>, token: String) -> Result<(), String> {
-    state.set_tailscale_api_token(&token)
+pub async fn set_tailscale_api_token(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    token: String,
+) -> Result<(), String> {
+    state.set_tailscale_api_token(&token)?;
+    refresh_inventory_after_token_change(&app, &state).await
 }
 
 #[tauri::command]
-pub fn clear_tailscale_api_token(state: State<'_, AppState>) -> Result<(), String> {
-    state.clear_tailscale_api_token()
+pub async fn clear_tailscale_api_token(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.clear_tailscale_api_token()?;
+    refresh_inventory_after_token_change(&app, &state).await
 }
 
 #[tauri::command]
@@ -404,6 +413,20 @@ pub async fn check_for_updates(
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<UpdateCheckResult, String> {
     Ok(updater::install_update(&app).await)
+}
+
+async fn refresh_inventory_after_token_change(
+    app: &AppHandle,
+    state: &AppState,
+) -> Result<(), String> {
+    let refreshed = state
+        .refresh_inventory_after_tailscale_token_change()
+        .await?;
+    if refreshed {
+        tray::rebuild_tray_menu(app, state)?;
+        tray::emit_inventory_events(app, state);
+    }
+    Ok(())
 }
 
 fn persist_cached_flag(
