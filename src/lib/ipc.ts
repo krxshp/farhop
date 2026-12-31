@@ -550,18 +550,29 @@ export async function launchDirectQuery(
   });
 }
 
-export async function copySshCommand(deviceId: string): Promise<string | null> {
+export async function copySshCommand(
+  deviceId: string,
+  hostOverride?: string | null,
+): Promise<string | null> {
   if (!isTauriRuntime()) {
     const found = findDevice(deviceId);
     const ssh = found.endpoints.find((item) => item.protocol === "ssh");
-    if (!ssh?.host) {
+    const selected = hostOverride?.trim() || null;
+    if (!ssh?.host && !ssh?.ssh_alias) {
       return found.default_protocol === "ssh"
-        ? `ssh demo@${found.ip_addresses[0]}`
+        ? `ssh demo@${selected || found.ip_addresses[0]}`
         : null;
     }
-    return ssh.username ? `ssh ${ssh.username}@${ssh.host}` : `ssh ${ssh.host}`;
+    const host = selected || ssh?.ssh_alias?.trim() || ssh?.host;
+    if (!host) {
+      return null;
+    }
+    return ssh?.username ? `ssh ${ssh.username}@${host}` : `ssh ${host}`;
   }
-  return invokeCommand<string | null>("copy_ssh_command", { deviceId });
+  return invokeCommand<string | null>("copy_ssh_command", {
+    deviceId,
+    hostOverride: hostOverride ?? null,
+  });
 }
 
 export async function sendWol(deviceId: string): Promise<void> {
@@ -592,6 +603,7 @@ export async function waitUntilDeviceReachable(
 
 export async function probeDevicePorts(
   deviceId: string,
+  hostOverride?: string | null,
 ): Promise<PortProbeResult[]> {
   if (!isTauriRuntime()) {
     const found = findDevice(deviceId);
@@ -602,7 +614,10 @@ export async function probeDevicePorts(
       },
     ];
   }
-  return invokeCommand<PortProbeResult[]>("probe_device_ports", { deviceId });
+  return invokeCommand<PortProbeResult[]>("probe_device_ports", {
+    deviceId,
+    hostOverride: hostOverride ?? null,
+  });
 }
 
 export async function splitMergedDevice(

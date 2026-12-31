@@ -515,7 +515,14 @@ impl AppState {
     }
 
     /// Builds a copyable SSH command for a device, if possible.
-    pub fn copy_ssh_command(&self, device_id: &str) -> Result<Option<String>, String> {
+    ///
+    /// A selected address replaces the SSH alias or endpoint host. With no
+    /// selection, the current alias / endpoint host behavior is kept.
+    pub fn copy_ssh_command(
+        &self,
+        device_id: &str,
+        host_override: Option<&str>,
+    ) -> Result<Option<String>, String> {
         let device = self.find_device(device_id)?;
         let endpoint = device
             .endpoints
@@ -525,12 +532,13 @@ impl AppState {
         let Some(endpoint) = endpoint else {
             return Ok(None);
         };
-        let host = endpoint
-            .ssh_alias
-            .as_deref()
-            .or(endpoint.host.as_deref())
-            .map(str::trim)
-            .filter(|value| !value.is_empty());
+        let host = nonempty_host(host_override).or_else(|| {
+            endpoint
+                .ssh_alias
+                .as_deref()
+                .or(endpoint.host.as_deref())
+                .and_then(|value| nonempty_host(Some(value)))
+        });
         let Some(host) = host else {
             return Ok(None);
         };
@@ -561,16 +569,13 @@ impl AppState {
     ) -> Result<(String, u16), String> {
         let settings = self.settings()?;
         let target = launch_target_for_device(device, None, &settings)?;
-        let host = host_override
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
+        let host = nonempty_host(host_override)
             .map(ToOwned::to_owned)
             .or_else(|| {
                 target
                     .host
                     .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
+                    .and_then(|value| nonempty_host(Some(value)))
                     .map(ToOwned::to_owned)
             })
             .or_else(|| preferred_address_for_device(device, settings.preferred_route))
@@ -658,21 +663,37 @@ impl AppState {
         }
     }
 
-    /// Probes standard remote ports on one device after an explicit request.
-    pub async fn probe_device_ports(
+    /// Resolves the host used by Detect Ports.
+    ///
+    /// A selected address is probed as-is. With no selection, the preferred
+    /// route or the first endpoint host is used.
+    pub fn probe_host_for_device(
         &self,
-        device_id: &str,
-    ) -> Result<Vec<PortProbeResult>, String> {
-        let device = self.find_device(device_id)?;
+        device: &Device,
+        host_override: Option<&str>,
+    ) -> Result<String, String> {
+        if let Some(host) = nonempty_host(host_override) {
+            return Ok(host.to_string());
+        }
         let settings = self.settings()?;
-        let host = preferred_address_for_device(&device, settings.preferred_route)
+        preferred_address_for_device(device, settings.preferred_route)
             .or_else(|| {
                 device
                     .endpoints
                     .iter()
                     .find_map(|endpoint| endpoint.host.clone())
             })
-            .ok_or_else(|| "This device has no address to probe.".to_string())?;
+            .ok_or_else(|| "This device has no address to probe.".to_string())
+    }
+
+    /// Probes standard remote ports on one device after an explicit request.
+    pub async fn probe_device_ports(
+        &self,
+        device_id: &str,
+        host_override: Option<&str>,
+    ) -> Result<Vec<PortProbeResult>, String> {
+        let device = self.find_device(device_id)?;
+        let host = self.probe_host_for_device(&device, host_override)?;
         let found = probe_single_host_ports(&host).await;
         Ok(found
             .into_iter()
@@ -971,6 +992,10 @@ fn protocol_override_value(protocol: Protocol) -> &'static str {
         Protocol::AnyDesk => "anydesk",
         Protocol::Url => "url",
     }
+}
+
+fn nonempty_host(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|host| !host.is_empty())
 }
 
 fn recorded_host_override(device: &Device, recent: &RecentLaunch) -> Option<String> {
