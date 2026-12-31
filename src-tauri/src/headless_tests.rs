@@ -121,6 +121,7 @@ fn snapshot_marks_persisted_discovered_devices_as_saved() {
                 services: vec!["rdp".to_string()],
                 ports: vec![3389],
                 tags: Vec::new(),
+                username: None,
             }],
         )
         .unwrap();
