@@ -52,6 +52,8 @@ function endpoint(
   protocol: Protocol,
   host: string,
   port: number | null,
+  source: Device["endpoints"][number]["source"] = "manual",
+  sourceKey: string | null = null,
 ): Device["endpoints"][number] {
   return {
     id: `${deviceId}-${protocol}`,
@@ -65,8 +67,8 @@ function endpoint(
     anydesk_id: null,
     custom_url: null,
     ssh_alias: null,
-    source: "manual",
-    source_key: null,
+    source,
+    source_key: sourceKey,
     is_primary: true,
   };
 }
@@ -79,6 +81,9 @@ function device(
   host: string,
   pinned: boolean,
   status: Device["online_status"],
+  source: Device["endpoints"][number]["source"] = "manual",
+  sourceKey: string | null = null,
+  tags: string[] = ["lab"],
 ): Device {
   const port = protocol === "rdp" ? 3389 : protocol === "vnc" ? 5900 : 22;
   return {
@@ -92,8 +97,8 @@ function device(
     mac_address: null,
     wol_broadcast: null,
     notes: null,
-    endpoints: [endpoint(id, protocol, host, port)],
-    tags: ["lab"],
+    endpoints: [endpoint(id, protocol, host, port, source, sourceKey)],
+    tags,
     online_status: status,
     ip_addresses: [host],
     created_at: 1,
@@ -119,6 +124,9 @@ const MOCK_DEVICES: Device[] = [
     "192.0.2.25",
     true,
     "online",
+    "manual",
+    null,
+    ["lab", "gpu"],
   ),
   device(
     "dev-homelab-vm",
@@ -130,6 +138,21 @@ const MOCK_DEVICES: Device[] = [
     "unknown",
   ),
 ];
+
+MOCK_DEVICES[0]?.endpoints.push(
+  endpoint(
+    "dev-workstation",
+    "rdp",
+    "100.64.0.10",
+    3389,
+    "tailscale",
+    "node-workstation",
+  ),
+);
+if (MOCK_DEVICES[0]?.endpoints[1]) {
+  MOCK_DEVICES[0].endpoints[1].id = "dev-workstation-tailscale";
+  MOCK_DEVICES[0].endpoints[1].is_primary = false;
+}
 
 type MockStore = {
   devices: Device[];
@@ -589,6 +612,9 @@ export async function importBackupJson(
 
 export async function hideQuickSwitcher(): Promise<void> {
   if (!isTauriRuntime()) {
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.quickSwitcherHidden = "true";
+    }
     return;
   }
   await invokeCommand("hide_quick_switcher");
