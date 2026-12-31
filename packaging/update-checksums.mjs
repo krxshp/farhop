@@ -15,6 +15,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const HASH_RE = /^[a-fA-F0-9]{64}$/;
@@ -259,7 +260,9 @@ function readRequired(path) {
   try {
     return readFileSync(path, "utf8");
   } catch (error) {
-    throw new Error(`Could not read ${path}: ${error.message}`);
+    throw new Error(`Could not read ${path}: ${error.message}`, {
+      cause: error,
+    });
   }
 }
 
