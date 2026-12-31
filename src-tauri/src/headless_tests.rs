@@ -10,6 +10,7 @@ use farhop_core::model::{
 };
 use farhop_core::secrets::MemorySecretStore;
 use farhop_core::status::StatusQuery;
+use farhop_core::tailscale_api::{HttpResponse, MockTailscaleApiClient};
 use uuid::Uuid;
 
 use crate::smoke::{smoke_test_enabled, SMOKE_TEST_ENV};
@@ -1109,5 +1110,103 @@ fn mdns_updates_refresh_cached_inventory() {
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].display_name, "lab-box");
     assert_eq!(devices[0].online_status, OnlineStatus::Online);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+const SYNTHETIC_TAILSCALE_TOKEN: &str = "tskey-api-synthetic-test-token";
+
+fn lab_jump_api_json() -> &'static str {
+    r#"{
+      "devices": [
+        {
+          "id": "2001",
+          "nodeId": "nLabJump01CNTRL",
+          "hostname": "lab-jump",
+          "name": "lab-jump.example.ts.net",
+          "os": "linux",
+          "addresses": ["192.0.2.10"],
+          "connectedToControl": true,
+          "authorized": true
+        }
+      ]
+    }"#
+}
+
+fn inject_lab_jump_api_client(state: &AppState) {
+    state.set_tailscale_api_http_client_for_tests(Box::new(MockTailscaleApiClient::with_response(
+        HttpResponse {
+            status: 200,
+            body: lab_jump_api_json().to_string(),
+        },
+    )));
+}
+
+#[test]
+fn saving_tailscale_api_token_refreshes_inventory_when_api_is_enabled() {
+    let (state, dir) = temp_state();
+    inject_lab_jump_api_client(&state);
+
+    let mut settings = isolated_discovery_settings();
+    settings.tailscale_api_enabled = true;
+    state.save_settings(&settings).unwrap();
+    state.rebuild_from_storage().unwrap();
+    assert!(state.cached_devices().is_empty());
+
+    state
+        .set_tailscale_api_token(SYNTHETIC_TAILSCALE_TOKEN)
+        .unwrap();
+    let refreshed = block_on(state.refresh_inventory_after_tailscale_token_change()).unwrap();
+    assert!(refreshed);
+
+    let devices = state.cached_devices();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].display_name, "lab-jump");
+    assert!(devices[0]
+        .ip_addresses
+        .iter()
+        .any(|address| address == "192.0.2.10"));
+    let snapshot = serde_json::to_string(&state.snapshot().unwrap()).unwrap();
+    assert!(!snapshot.contains(SYNTHETIC_TAILSCALE_TOKEN));
+    assert!(state.has_tailscale_api_token().unwrap());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn clearing_tailscale_api_token_drops_api_only_machines() {
+    let (state, dir) = temp_state();
+    inject_lab_jump_api_client(&state);
+
+    let mut settings = isolated_discovery_settings();
+    settings.tailscale_api_enabled = true;
+    state.save_settings(&settings).unwrap();
+    state
+        .set_tailscale_api_token(SYNTHETIC_TAILSCALE_TOKEN)
+        .unwrap();
+    block_on(state.refresh_inventory_after_tailscale_token_change()).unwrap();
+    assert_eq!(state.cached_devices()[0].display_name, "lab-jump");
+
+    state.clear_tailscale_api_token().unwrap();
+    let refreshed = block_on(state.refresh_inventory_after_tailscale_token_change()).unwrap();
+    assert!(refreshed);
+    assert!(state.cached_devices().is_empty());
+    assert!(!state.has_tailscale_api_token().unwrap());
+    let snapshot = serde_json::to_string(&state.snapshot().unwrap()).unwrap();
+    assert!(!snapshot.contains(SYNTHETIC_TAILSCALE_TOKEN));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn token_change_skips_discovery_when_tailscale_api_is_disabled() {
+    let (state, dir) = temp_state();
+    inject_lab_jump_api_client(&state);
+    state.save_settings(&isolated_discovery_settings()).unwrap();
+    state.rebuild_from_storage().unwrap();
+
+    state
+        .set_tailscale_api_token(SYNTHETIC_TAILSCALE_TOKEN)
+        .unwrap();
+    let refreshed = block_on(state.refresh_inventory_after_tailscale_token_change()).unwrap();
+    assert!(!refreshed);
+    assert!(state.cached_devices().is_empty());
     let _ = std::fs::remove_dir_all(dir);
 }

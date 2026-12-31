@@ -175,6 +175,36 @@ describe("SettingsView", () => {
     );
   });
 
+  it("refreshes inventory after saving or clearing a token when the API is on", async () => {
+    await renderSettings();
+    fireEvent.click(screen.getByLabelText("Optional Tailscale API"));
+    await waitFor(async () => {
+      expect((await getSettings()).tailscale_api_enabled).toBe(true);
+    });
+
+    fireEvent.change(screen.getByLabelText("Tailscale API token"), {
+      target: { value: "tskey-example-token" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Token" }));
+
+    await waitFor(async () => {
+      const devices = await listDevices();
+      expect(devices.map((item) => item.display_name)).toContain("lab-jump");
+      expect(
+        devices.find((item) => item.display_name === "lab-jump")?.ip_addresses,
+      ).toEqual(["192.0.2.10"]);
+    });
+    expect(document.body.textContent).not.toContain("tskey-example-token");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear Token" }));
+    await waitFor(async () => {
+      const devices = await listDevices();
+      expect(devices.map((item) => item.display_name)).not.toContain(
+        "lab-jump",
+      );
+    });
+  });
+
   it("exports and imports a JSON backup", async () => {
     await renderSettings();
     await saveSettings({
