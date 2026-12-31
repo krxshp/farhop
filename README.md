@@ -197,18 +197,20 @@ pnpm install
 pnpm tauri dev
 ```
 
-Headless checks:
+`main` holds product code without the test suite. The tests live on `dev`.
+
+Headless checks on `main`:
 
 ```bash
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
 pnpm typecheck
 pnpm lint
-pnpm test
 pnpm build
 pnpm format:check
 ```
+
+Run the test suite from the `dev` branch.
 
 On Windows, use `pnpm.cmd` if `pnpm` is not on `PATH`.
 

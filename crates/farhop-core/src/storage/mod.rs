@@ -198,37 +198,3 @@ impl Storage {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn open_enables_foreign_keys_and_wal_for_file_databases() {
-        let memory = Storage::open_in_memory().expect("memory db");
-        let memory_fk: i64 = memory
-            .lock()
-            .unwrap()
-            .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(memory_fk, 1);
-
-        let path =
-            std::env::temp_dir().join(format!("farhop-storage-pragma-{}.db", uuid::Uuid::new_v4()));
-        let storage = Storage::open(&path).expect("file db");
-        let conn = storage.lock().unwrap();
-        let file_fk: i64 = conn
-            .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
-            .unwrap();
-        let journal: String = conn
-            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-            .unwrap();
-        drop(conn);
-        drop(storage);
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_file(format!("{}-wal", path.display()));
-        let _ = std::fs::remove_file(format!("{}-shm", path.display()));
-        assert_eq!(file_fk, 1);
-        assert_eq!(journal.to_lowercase(), "wal");
-    }
-}
