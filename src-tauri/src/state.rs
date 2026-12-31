@@ -389,10 +389,7 @@ impl AppState {
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            target.host = Some(host.to_string());
-            if target.protocol == Protocol::Ssh {
-                target.ssh_alias = None;
-            }
+            apply_launch_host_override(&mut target, host);
         }
         self.execute_target(&device.id, &target, protocol, &settings)
     }
@@ -906,6 +903,28 @@ fn find_on_path(name: &str) -> Option<String> {
         }
     }
     None
+}
+
+fn apply_launch_host_override(target: &mut LaunchTarget, host: &str) {
+    if ssh_override_keeps_alias(target, host) {
+        return;
+    }
+    target.host = Some(host.to_string());
+    if target.protocol == Protocol::Ssh {
+        target.ssh_alias = None;
+    }
+}
+
+fn ssh_override_keeps_alias(target: &LaunchTarget, host: &str) -> bool {
+    if target.protocol != Protocol::Ssh {
+        return false;
+    }
+    target
+        .ssh_alias
+        .as_deref()
+        .map(str::trim)
+        .filter(|alias| !alias.is_empty())
+        .is_some_and(|alias| alias.eq_ignore_ascii_case(host))
 }
 
 fn launch_target_for_device(

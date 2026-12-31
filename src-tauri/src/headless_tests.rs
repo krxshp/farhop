@@ -432,6 +432,57 @@ fn plan_mentions_host(plan: &LaunchPlan, host: &str) -> bool {
     }
 }
 
+fn ssh_alias_device(id: &str) -> Device {
+    let mut device = sample_device(id, "lab-jump", "192.0.2.10", false);
+    device.endpoints[0].ssh_alias = Some("lab-jump".to_string());
+    device.endpoints[0].source = DeviceSource::SshConfig;
+    device.endpoints[0].source_key = Some("lab-jump".to_string());
+    device.endpoints[0].username = Some("alex".to_string());
+    device.ip_addresses = vec!["192.0.2.10".to_string()];
+    device
+}
+
+#[test]
+fn ssh_alias_launch_keeps_alias_unless_a_different_host_is_chosen() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    let device = ssh_alias_device("dev-lab-jump");
+    save_and_rebuild(&state, &device);
+
+    let default_plan = state
+        .launch_device("dev-lab-jump", Some("ssh"), None)
+        .unwrap();
+    assert!(plan_mentions_host(&default_plan, "lab-jump"));
+    assert!(!plan_mentions_host(&default_plan, "192.0.2.10"));
+
+    let alias_plan = state
+        .launch_device("dev-lab-jump", Some("ssh"), Some("lab-jump"))
+        .unwrap();
+    assert!(plan_mentions_host(&alias_plan, "lab-jump"));
+    assert!(!plan_mentions_host(&alias_plan, "192.0.2.10"));
+
+    let host_plan = state
+        .launch_device("dev-lab-jump", Some("ssh"), Some("192.0.2.10"))
+        .unwrap();
+    std::env::remove_var(DRY_RUN_ENV);
+    assert!(plan_mentions_host(&host_plan, "192.0.2.10"));
+    assert!(!plan_mentions_host(&host_plan, "lab-jump"));
+
+    let recents = state.storage.list_recents(10).unwrap();
+    // Recents collapse by protocol and target key, so the two alias launches
+    // leave one lab-jump row and the IP override leaves 192.0.2.10.
+    // Millisecond timestamps can collide, so UUID id order may decide recents[0].
+    assert_eq!(recents.len(), 2);
+    assert!(recents
+        .iter()
+        .any(|recent| recent.target_key == "ssh:lab-jump"));
+    assert!(recents
+        .iter()
+        .any(|recent| recent.target_key == "ssh:192.0.2.10"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn discovered_device_recents_keep_inventory_id_and_relaunch() {
     let _guard = ENV_LOCK.lock().unwrap();
