@@ -122,6 +122,52 @@ describe("MainWindow", () => {
     expect(screen.queryByText("mac-studio")).not.toBeInTheDocument();
   });
 
+  it("hides recents for hidden machines unless Show hidden machines is on", async () => {
+    const { launchDevice, launchDirectQuery } = await import("../../lib/ipc");
+    await upsertDevice(
+      extraDevice({
+        id: "dev-hidden-peer",
+        display_name: "hidden-peer",
+        nickname: "hidden-peer",
+        hidden: true,
+        ip_addresses: ["192.0.2.10"],
+        endpoints: [
+          {
+            id: "ep-hidden-peer-ssh",
+            device_id: "dev-hidden-peer",
+            protocol: "ssh",
+            host: "192.0.2.10",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "mdns",
+            source_key: "hidden-peer.local",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await launchDevice("dev-hidden-peer", "ssh");
+    await launchDirectQuery("192.0.2.10", "ssh");
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("button", { name: "Recents" }));
+    expect(await screen.findByTestId("recents-list")).toBeInTheDocument();
+    expect(screen.getByTestId("sidebar-recents")).toBeInTheDocument();
+    expect(screen.queryByText("hidden-peer")).not.toBeInTheDocument();
+    expect(screen.getAllByText("192.0.2.10").length).toBeGreaterThan(0);
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Show hidden machines" }),
+    );
+    expect(screen.getAllByText("hidden-peer").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("192.0.2.10").length).toBeGreaterThan(0);
+  });
+
   it("shows recents with launch, save, remove, and clear actions", async () => {
     await renderMainWindow();
     fireEvent.click(screen.getByRole("button", { name: "Recents" }));

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Device, DeviceEndpoint } from "../../lib/types";
-import { addressKind, deviceHasSource, isSavedDevice } from "./filters";
+import type { Device, DeviceEndpoint, RecentLaunch } from "../../lib/types";
+import {
+  addressKind,
+  deviceHasSource,
+  isSavedDevice,
+  visibleRecents,
+} from "./filters";
 
 function endpoint(
   deviceId: string,
@@ -87,6 +92,65 @@ describe("isSavedDevice", () => {
     });
 
     expect(isSavedDevice(device)).toBe(false);
+  });
+});
+
+function recent(
+  overrides: Partial<RecentLaunch> & Pick<RecentLaunch, "id" | "label">,
+): RecentLaunch {
+  return {
+    device_id: null,
+    protocol: "ssh",
+    target_key: `ssh:${overrides.label}`,
+    payload_json: "{}",
+    launched_at: 1,
+    ...overrides,
+  };
+}
+
+describe("visibleRecents", () => {
+  const hiddenPeer = discoveredDevice({
+    id: "dev-hidden-peer",
+    display_name: "hidden-peer",
+    hidden: true,
+    ip_addresses: ["192.0.2.10"],
+  });
+  const workstation = discoveredDevice({
+    id: "dev-workstation",
+    display_name: "workstation",
+  });
+  const recents = [
+    recent({
+      id: "recent-hidden",
+      device_id: "dev-hidden-peer",
+      label: "hidden-peer",
+    }),
+    recent({
+      id: "recent-direct",
+      device_id: null,
+      label: "192.0.2.10",
+    }),
+    recent({
+      id: "recent-workstation",
+      device_id: "dev-workstation",
+      label: "workstation",
+    }),
+  ];
+
+  it("skips recents for hidden machines and keeps direct recents", () => {
+    expect(
+      visibleRecents(recents, [hiddenPeer, workstation], false).map(
+        (item) => item.label,
+      ),
+    ).toEqual(["192.0.2.10", "workstation"]);
+  });
+
+  it("shows recents for hidden machines when Show hidden machines is on", () => {
+    expect(
+      visibleRecents(recents, [hiddenPeer, workstation], true).map(
+        (item) => item.label,
+      ),
+    ).toEqual(["hidden-peer", "192.0.2.10", "workstation"]);
   });
 });
 
