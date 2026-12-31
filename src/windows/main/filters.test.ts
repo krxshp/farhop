@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import type { Device, DeviceEndpoint } from "../../lib/types";
+import { deviceHasSource, isSavedDevice } from "./filters";
+
+function endpoint(
+  deviceId: string,
+  source: DeviceEndpoint["source"],
+  host: string,
+): DeviceEndpoint {
+  return {
+    id: `${deviceId}-${source}`,
+    device_id: deviceId,
+    protocol: source === "mdns" ? "ssh" : "rdp",
+    host,
+    port: source === "mdns" ? 22 : 3389,
+    username: source === "mdns" ? "demo" : null,
+    rdp_file_path: null,
+    rustdesk_id: null,
+    anydesk_id: null,
+    custom_url: null,
+    ssh_alias: null,
+    source,
+    source_key: source === "mdns" ? "lab-nas.local" : "node-lab-box",
+    is_primary: true,
+  };
+}
+
+function discoveredDevice(
+  overrides: Partial<Device> & Pick<Device, "id">,
+): Device {
+  return {
+    nickname: null,
+    display_name: overrides.display_name ?? overrides.id,
+    os_hint: "linux",
+    default_protocol: "ssh",
+    pinned: false,
+    hidden: false,
+    mac_address: null,
+    wol_broadcast: null,
+    notes: null,
+    endpoints: [],
+    tags: [],
+    online_status: "unknown",
+    ip_addresses: [],
+    created_at: 1,
+    updated_at: 1,
+    ...overrides,
+  };
+}
+
+describe("isSavedDevice", () => {
+  it("treats a persisted discovered device with only a Tailscale endpoint as saved", () => {
+    const device = discoveredDevice({
+      id: "dev-lab-box",
+      display_name: "lab-box",
+      os_hint: "windows",
+      default_protocol: "rdp",
+      saved: true,
+      pinned: true,
+      ip_addresses: ["100.64.0.22"],
+      endpoints: [endpoint("dev-lab-box", "tailscale", "100.64.0.22")],
+    });
+
+    expect(isSavedDevice(device)).toBe(true);
+  });
+
+  it("treats a persisted discovered device with only an mDNS endpoint as saved", () => {
+    const device = discoveredDevice({
+      id: "dev-lab-nas",
+      display_name: "lab-nas",
+      saved: true,
+      hidden: true,
+      ip_addresses: ["192.0.2.80"],
+      endpoints: [endpoint("dev-lab-nas", "mdns", "192.0.2.80")],
+    });
+
+    expect(isSavedDevice(device)).toBe(true);
+  });
+
+  it("does not treat an unsaved discovered Tailscale machine as saved", () => {
+    const device = discoveredDevice({
+      id: "dev-discovered-box",
+      display_name: "discovered-box",
+      saved: false,
+      ip_addresses: ["100.64.0.40"],
+      endpoints: [endpoint("dev-discovered-box", "tailscale", "100.64.0.40")],
+    });
+
+    expect(isSavedDevice(device)).toBe(false);
+  });
+});
+
+describe("deviceHasSource", () => {
+  it("keeps Saved (Manual) tied to a manual endpoint", () => {
+    const persistedDiscovered = discoveredDevice({
+      id: "dev-lab-box",
+      display_name: "lab-box",
+      saved: true,
+      ip_addresses: ["100.64.0.22"],
+      endpoints: [endpoint("dev-lab-box", "tailscale", "100.64.0.22")],
+    });
+    const manual = discoveredDevice({
+      id: "dev-manual-box",
+      display_name: "manual-box",
+      saved: true,
+      ip_addresses: ["192.0.2.25"],
+      endpoints: [endpoint("dev-manual-box", "manual", "192.0.2.25")],
+    });
+
+    expect(deviceHasSource(persistedDiscovered, "manual")).toBe(false);
+    expect(deviceHasSource(persistedDiscovered, "tailscale")).toBe(true);
+    expect(deviceHasSource(manual, "manual")).toBe(true);
+  });
+});
