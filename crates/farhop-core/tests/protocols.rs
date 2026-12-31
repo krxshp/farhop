@@ -399,6 +399,31 @@ fn direct_query_preserves_raycast_precedence() {
     assert_eq!(vnc.host.as_deref(), Some("2001:db8::1"));
     assert_eq!(vnc.port, Some(5900));
 
+    let rdp = detect_direct_query("rdp://192.0.2.10", None).unwrap();
+    assert_eq!(rdp.protocol, Protocol::Rdp);
+    assert_eq!(rdp.host.as_deref(), Some("192.0.2.10"));
+    assert_eq!(rdp.port, None);
+    assert_eq!(rdp.username, None);
+    assert!(rdp.custom_url.is_none());
+
+    let rdp_user = detect_direct_query("rdp://alex@192.0.2.10", None).unwrap();
+    assert_eq!(rdp_user.protocol, Protocol::Rdp);
+    assert_eq!(rdp_user.host.as_deref(), Some("192.0.2.10"));
+    assert_eq!(rdp_user.username.as_deref(), Some("alex"));
+    assert_eq!(rdp_user.label, "alex@192.0.2.10");
+
+    let rdp_port = detect_direct_query("rdp://192.0.2.10:3389", None).unwrap();
+    assert_eq!(rdp_port.protocol, Protocol::Rdp);
+    assert_eq!(rdp_port.host.as_deref(), Some("192.0.2.10"));
+    assert_eq!(rdp_port.port, Some(3389));
+
+    let rdp_full = detect_direct_query("rdp://alex@192.0.2.10:3390", None).unwrap();
+    assert_eq!(rdp_full.protocol, Protocol::Rdp);
+    assert_eq!(rdp_full.host.as_deref(), Some("192.0.2.10"));
+    assert_eq!(rdp_full.port, Some(3390));
+    assert_eq!(rdp_full.username.as_deref(), Some("alex"));
+    assert!(rdp_full.custom_url.is_none());
+
     let user_host = detect_direct_query("alex@192.0.2.50:2222", None).unwrap();
     assert_eq!(user_host.protocol, Protocol::Ssh);
     assert_eq!(user_host.username.as_deref(), Some("alex"));
@@ -412,6 +437,10 @@ fn direct_query_preserves_raycast_precedence() {
 
     assert!(detect_direct_query("workstation.local:99999", Some(Protocol::Rdp)).is_none());
     assert!(detect_direct_query("javascript:alert(1)", None).is_none());
+    assert!(detect_direct_query("data:text/html,hi", None).is_none());
+    assert!(detect_direct_query("vbscript:msgbox", None).is_none());
+    assert!(detect_direct_query("file:///tmp/lab.rdp", None).is_none());
+    assert!(detect_direct_query("rdp://", None).is_none());
     assert!(detect_direct_query("-workstation.local", Some(Protocol::Ssh)).is_none());
     assert!(detect_direct_query("work\nstation.local", Some(Protocol::Ssh)).is_none());
 
