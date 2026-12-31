@@ -2,7 +2,9 @@
 
 pub mod model;
 pub mod protocols;
+pub mod secrets;
 pub mod storage;
+pub mod tailscale_api;
 
 pub use model::*;
 
