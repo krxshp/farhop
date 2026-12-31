@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dispatchMockAppEvent } from "../../lib/events";
 import {
@@ -598,5 +604,60 @@ describe("MainWindow", () => {
       await screen.findByRole("button", { name: "Edit Device" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+
+  it("keeps the SSH alias when launching an inspector endpoint by its own host", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "dev-lab-jump",
+        display_name: "lab-jump",
+        nickname: "lab-jump",
+        default_protocol: "ssh",
+        ip_addresses: ["192.0.2.10"],
+        endpoints: [
+          {
+            id: "ep-lab-jump-ssh",
+            device_id: "dev-lab-jump",
+            protocol: "ssh",
+            host: "192.0.2.10",
+            port: 22,
+            username: "alex",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: "lab-jump",
+            source: "ssh_config",
+            source_key: "lab-jump",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    const ipc = await import("../../lib/ipc");
+    const launch = vi.spyOn(ipc, "launchDevice");
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("option", { name: /lab-jump/i }));
+    const inspector = await screen.findByRole("complementary", {
+      name: "Device inspector",
+    });
+    fireEvent.click(
+      within(
+        within(inspector).getByRole("region", { name: "Endpoints" }),
+      ).getByRole("button", { name: "Launch" }),
+    );
+    await waitFor(() => {
+      expect(launch).toHaveBeenCalledWith("dev-lab-jump", "ssh", null);
+    });
+
+    fireEvent.click(
+      within(inspector).getAllByRole("button", {
+        name: "Connect via this IP",
+      })[0]!,
+    );
+    await waitFor(() => {
+      expect(launch).toHaveBeenCalledWith("dev-lab-jump", null, "192.0.2.10");
+    });
   });
 });

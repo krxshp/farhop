@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetMockBackend } from "../../lib/ipc";
 import type { Device, DeviceEndpoint } from "../../lib/types";
@@ -147,5 +147,59 @@ describe("DeviceInspector", () => {
     expect(
       screen.queryByRole("button", { name: "Delete" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("launches an SSH endpoint without treating its host as an override", () => {
+    const onLaunchEndpoint = vi.fn();
+    const onLaunchAddress = vi.fn();
+    const device = discoveredDevice({
+      id: "dev-lab-jump",
+      display_name: "lab-jump",
+      saved: true,
+      ip_addresses: ["192.0.2.10"],
+      endpoints: [
+        {
+          id: "ep-lab-jump-ssh",
+          device_id: "dev-lab-jump",
+          protocol: "ssh",
+          host: "192.0.2.10",
+          port: 22,
+          username: "alex",
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: "lab-jump",
+          source: "ssh_config",
+          source_key: "lab-jump",
+          is_primary: true,
+        },
+      ],
+    });
+    render(
+      <DeviceInspector
+        device={device}
+        onClose={vi.fn()}
+        onEdit={vi.fn()}
+        onSave={vi.fn()}
+        onDeviceChange={vi.fn()}
+        onLaunchAddress={onLaunchAddress}
+        onLaunchEndpoint={onLaunchEndpoint}
+        onCopyAddress={vi.fn()}
+        onSplit={vi.fn()}
+        onToggleHidden={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    const endpoints = screen.getByRole("region", { name: "Endpoints" });
+    fireEvent.click(within(endpoints).getByRole("button", { name: "Launch" }));
+    expect(onLaunchEndpoint).toHaveBeenCalledWith(device, "ssh", null);
+
+    const connectButtons = screen.getAllByRole("button", {
+      name: "Connect via this IP",
+    });
+    fireEvent.click(connectButtons[0]!);
+    expect(onLaunchAddress).toHaveBeenCalledWith(device, "192.0.2.10");
   });
 });

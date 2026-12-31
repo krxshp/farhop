@@ -43,6 +43,16 @@ function endpointTarget(endpoint: Device["endpoints"][number]): string {
   );
 }
 
+function endpointLaunchHost(
+  endpoint: Device["endpoints"][number],
+): string | null {
+  // SSH Config endpoints keep the Host alias unless the user picks another address.
+  if (endpoint.protocol === "ssh" && endpoint.ssh_alias) {
+    return null;
+  }
+  return endpoint.host ?? endpoint.ssh_alias;
+}
+
 export default function DeviceInspector({
   device,
   onClose,
@@ -191,7 +201,7 @@ export default function DeviceInspector({
                   onLaunchEndpoint(
                     device,
                     endpoint.protocol,
-                    endpoint.host ?? endpoint.ssh_alias,
+                    endpointLaunchHost(endpoint),
                   )
                 }
               >
