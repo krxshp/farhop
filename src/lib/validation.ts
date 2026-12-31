@@ -7,25 +7,6 @@ import type {
   RecentLaunch,
 } from "./types";
 
-const PROTOCOLS: Protocol[] = [
-  "rdp",
-  "ssh",
-  "vnc",
-  "rustdesk",
-  "anydesk",
-  "url",
-];
-
-const OS_HINTS: OsHint[] = ["windows", "macos", "linux", "other"];
-
-const DEVICE_SOURCES: DeviceSource[] = [
-  "manual",
-  "tailscale",
-  "mdns",
-  "ssh_config",
-  "rdp_file",
-];
-
 const BLOCKED_SCHEMES = ["javascript:", "data:", "vbscript:", "file:"];
 
 const SECRET_QUERY_KEYS = [
@@ -848,35 +829,217 @@ function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function asNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function asProtocol(value: unknown, fallback: Protocol): Protocol {
-  return typeof value === "string" && PROTOCOLS.includes(value as Protocol)
-    ? (value as Protocol)
-    : fallback;
-}
-
-function asOsHint(value: unknown): OsHint | "" {
-  return typeof value === "string" && OS_HINTS.includes(value as OsHint)
-    ? (value as OsHint)
-    : "";
-}
-
-function asSource(value: unknown): DeviceSource {
-  return typeof value === "string" &&
-    DEVICE_SOURCES.includes(value as DeviceSource)
-    ? (value as DeviceSource)
-    : "manual";
-}
-
 function targetFromRecent(recent: RecentLaunch): string {
   const prefix = `${recent.protocol}:`;
   if (recent.target_key.startsWith(prefix)) {
     return recent.target_key.slice(prefix.length);
   }
   return recent.target_key;
+}
+
+function parseLaunchPlan(payloadJson: string): Record<string, unknown> | null {
+  try {
+    const record = asRecord(JSON.parse(payloadJson) as unknown);
+    if (!record) {
+      return null;
+    }
+    const kind = record.kind;
+    if (kind === "command" || kind === "open_uri" || kind === "open_file") {
+      return record;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizePathKey(value: string): string {
+  return value.trim().replace(/\\/g, "/").toLowerCase();
+}
+
+function isGeneratedRdpCachePath(
+  path: string,
+  plan: Record<string, unknown> | null,
+): boolean {
+  const normalized = normalizePathKey(path);
+  if (!normalized) {
+    return false;
+  }
+  if (normalized.includes("/rdp-cache/") || normalized.endsWith("/rdp-cache")) {
+    return true;
+  }
+  if (plan?.kind === "command") {
+    const generated = asString(plan.generated_rdp_file);
+    if (generated && normalizePathKey(generated) === normalized) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function originalRdpPathFromPlan(plan: Record<string, unknown> | null): string {
+  if (!plan) {
+    return "";
+  }
+  if (plan.kind === "open_file") {
+    const path = asString(plan.path);
+    if (isRdpProfilePath(path) && !isGeneratedRdpCachePath(path, plan)) {
+      return path.trim();
+    }
+    return "";
+  }
+  if (plan.kind !== "command" || asString(plan.generated_rdp_file)) {
+    return "";
+  }
+  const args = Array.isArray(plan.args) ? plan.args : [];
+  for (const arg of args) {
+    const value = asString(arg);
+    if (isRdpProfilePath(value) && !isGeneratedRdpCachePath(value, plan)) {
+      return value.trim();
+    }
+  }
+  return "";
+}
+
+function destinationFromLaunchUri(protocol: Protocol, uri: string): string {
+  const raw = uri.trim();
+  if (!raw) {
+    return "";
+  }
+  if (protocol === "url") {
+    return raw;
+  }
+  const lower = raw.toLowerCase();
+  if (protocol === "rustdesk") {
+    const connectionPrefix = "rustdesk://connection/new/";
+    if (lower.startsWith(connectionPrefix)) {
+      return raw.slice(connectionPrefix.length);
+    }
+    if (lower.startsWith("rustdesk://")) {
+      return raw.slice("rustdesk://".length);
+    }
+  }
+  if (protocol === "anydesk" && lower.startsWith("anydesk:")) {
+    return raw.slice("anydesk:".length).replace(/^\/\//, "");
+  }
+  const scheme =
+    protocol === "vnc"
+      ? "vnc://"
+      : protocol === "ssh"
+        ? "ssh://"
+        : protocol === "rdp"
+          ? "rdp://"
+          : "";
+  if (scheme && lower.startsWith(scheme)) {
+    let rest = raw.slice(scheme.length);
+    const at = rest.lastIndexOf("@");
+    if (at !== -1) {
+      rest = rest.slice(at + 1);
+    }
+    return rest.replace(/\/$/, "");
+  }
+  return raw;
+}
+
+function destinationFromLaunchPlan(
+  protocol: Protocol,
+  plan: Record<string, unknown> | null,
+): string {
+  if (!plan) {
+    return "";
+  }
+  if (plan.kind === "open_uri") {
+    return destinationFromLaunchUri(protocol, asString(plan.uri));
+  }
+  if (protocol === "rdp") {
+    return originalRdpPathFromPlan(plan);
+  }
+  if (protocol === "url" && plan.kind === "open_file") {
+    return asString(plan.path);
+  }
+  return "";
+}
+
+function applyHostAndOptionalPort(
+  endpoint: EndpointDraft,
+  target: string,
+): void {
+  const split = splitHostAndPort(target);
+  if (split) {
+    endpoint.host = split.host;
+    if (split.port !== null) {
+      endpoint.port = String(split.port);
+    }
+    return;
+  }
+  endpoint.host = target;
+}
+
+function applyRecentDestination(
+  endpoint: EndpointDraft,
+  protocol: Protocol,
+  target: string,
+  plan: Record<string, unknown> | null,
+): void {
+  const destination = target.trim();
+  if (!destination) {
+    return;
+  }
+
+  if (protocol === "url") {
+    endpoint.custom_url = destination;
+    return;
+  }
+  if (protocol === "rustdesk") {
+    const rustdesk = destinationFromLaunchUri("rustdesk", destination);
+    endpoint.rustdesk_id = rustdesk;
+    const compact = rustdesk.replace(/\s/g, "");
+    if (!/^[0-9]{6,12}$/.test(compact)) {
+      const host = normalizeHost(rustdesk);
+      if (host) {
+        endpoint.host = host;
+      }
+    }
+    return;
+  }
+  if (protocol === "anydesk") {
+    endpoint.anydesk_id = destinationFromLaunchUri("anydesk", destination);
+    return;
+  }
+  if (protocol === "rdp") {
+    if (isRdpProfilePath(destination)) {
+      if (!isGeneratedRdpCachePath(destination, plan)) {
+        endpoint.rdp_file_path = destination;
+      }
+      return;
+    }
+    applyHostAndOptionalPort(
+      endpoint,
+      destinationFromLaunchUri("rdp", destination),
+    );
+    return;
+  }
+  if (protocol === "ssh") {
+    const sshTarget = destinationFromLaunchUri("ssh", destination);
+    if (
+      normalizeSshDestination(sshTarget) &&
+      !normalizeHost(sshTarget) &&
+      !splitHostAndPort(sshTarget)
+    ) {
+      endpoint.ssh_alias = sshTarget;
+      return;
+    }
+    if (splitHostAndPort(sshTarget)) {
+      applyHostAndOptionalPort(endpoint, sshTarget);
+      return;
+    }
+    endpoint.host = sshTarget;
+    return;
+  }
+  applyHostAndOptionalPort(
+    endpoint,
+    destinationFromLaunchUri("vnc", destination),
+  );
 }
 
 export function isRecentLaunch(value: unknown): value is RecentLaunch {
@@ -896,68 +1059,19 @@ export function seedDraftFromRecent(recent: RecentLaunch): DeviceFormDraft {
   draft.default_protocol = recent.protocol;
   draft.id = createId();
 
-  let payload: Record<string, unknown> | null;
-  try {
-    payload = asRecord(JSON.parse(recent.payload_json) as unknown);
-  } catch {
-    payload = null;
-  }
-
-  if (payload) {
-    draft.display_name =
-      asString(payload.display_name) || asString(payload.label) || recent.label;
-    draft.nickname = asString(payload.nickname);
-    draft.os_hint = asOsHint(payload.os_hint);
-    draft.default_protocol = asProtocol(payload.protocol, recent.protocol);
-    if (Array.isArray(payload.tags)) {
-      draft.tags = payload.tags.filter(
-        (item): item is string => typeof item === "string",
-      );
-    }
-    draft.mac_address = asString(payload.mac_address);
-    draft.wol_broadcast = asString(payload.wol_broadcast);
-    draft.notes = asString(payload.notes);
-    if (Array.isArray(payload.ip_addresses)) {
-      draft.ip_addresses = payload.ip_addresses.filter(
-        (item): item is string => typeof item === "string",
-      );
-    }
-  }
-
-  const target = targetFromRecent(recent);
+  const plan = parseLaunchPlan(recent.payload_json);
+  const target =
+    targetFromRecent(recent).trim() ||
+    destinationFromLaunchPlan(recent.protocol, plan);
   const endpoint = emptyEndpointDraft(recent.protocol);
   endpoint.is_primary = true;
-  if (payload) {
-    endpoint.host = asString(payload.host) || target;
-    endpoint.port =
-      asNumber(payload.port)?.toString() ||
-      defaultPortForProtocol(recent.protocol)?.toString() ||
-      "";
-    endpoint.username = asString(payload.username);
-    endpoint.rdp_file_path = asString(payload.rdp_file_path);
-    endpoint.rustdesk_id = asString(payload.rustdesk_id);
-    endpoint.anydesk_id = asString(payload.anydesk_id);
-    endpoint.custom_url = asString(payload.custom_url);
-    endpoint.ssh_alias = asString(payload.ssh_alias) || asString(payload.alias);
-    endpoint.source = asSource(payload.source);
-    endpoint.source_key = asString(payload.source_key) || null;
-  } else if (recent.protocol === "url") {
-    endpoint.custom_url = target;
-  } else if (recent.protocol === "rustdesk") {
-    endpoint.rustdesk_id = target;
-    endpoint.host = normalizeHost(target) ?? "";
-  } else if (recent.protocol === "anydesk") {
-    endpoint.anydesk_id = target;
-  } else if (recent.protocol === "rdp" && isRdpProfilePath(target)) {
-    endpoint.rdp_file_path = target;
-  } else if (recent.protocol === "ssh") {
-    if (normalizeSshDestination(target) && !normalizeHost(target)) {
-      endpoint.ssh_alias = target;
-    } else {
-      endpoint.host = target;
+  applyRecentDestination(endpoint, recent.protocol, target, plan);
+
+  if (recent.protocol === "rdp" && !endpoint.rdp_file_path && !endpoint.host) {
+    const originalPath = originalRdpPathFromPlan(plan);
+    if (originalPath) {
+      endpoint.rdp_file_path = originalPath;
     }
-  } else {
-    endpoint.host = target;
   }
 
   if (!draft.ip_addresses.length && endpoint.host) {
