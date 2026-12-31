@@ -16,6 +16,9 @@ import {
   installUpdate,
   setMockUpdateCheckResult,
   upsertDevice,
+  copySshCommand,
+  probeDevicePorts,
+  seedMockDevice,
 } from "./ipc";
 import type { Device } from "./types";
 
@@ -39,6 +42,31 @@ describe("mock backend", () => {
     ]);
     expect(devices[0]?.ip_addresses).toEqual(["100.64.0.10"]);
     expect(devices[1]?.ip_addresses).toEqual(["192.0.2.25"]);
+  });
+
+  it("copies and probes the selected synthetic address", async () => {
+    const devices = await listDevices();
+    const base = devices[2]!;
+    seedMockDevice({
+      ...base,
+      ip_addresses: ["100.64.0.10", "192.0.2.10"],
+      endpoints: base.endpoints.map((endpoint) => ({
+        ...endpoint,
+        host: "100.64.0.10",
+        ssh_alias: "lab-box",
+      })),
+    });
+
+    await expect(copySshCommand(base.id)).resolves.toBe("ssh demo@lab-box");
+    await expect(copySshCommand(base.id, "192.0.2.10")).resolves.toBe(
+      "ssh demo@192.0.2.10",
+    );
+    await expect(copySshCommand(base.id, "100.64.0.10")).resolves.toBe(
+      "ssh demo@100.64.0.10",
+    );
+    await expect(probeDevicePorts(base.id, "192.0.2.10")).resolves.toEqual([
+      { port: 22, protocol: "ssh" },
+    ]);
   });
 
   it("returns a snapshot and records a dry-run launch", async () => {

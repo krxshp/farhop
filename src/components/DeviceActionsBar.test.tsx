@@ -54,6 +54,111 @@ describe("DeviceActionsBar", () => {
     });
   });
 
+  it("copies the selected address instead of the Tailscale host", async () => {
+    const devices = await listDevices();
+    const device = {
+      ...devices[2]!,
+      ip_addresses: ["100.64.0.10", "192.0.2.10"],
+      endpoints: devices[2]!.endpoints.map((endpoint) => ({
+        ...endpoint,
+        host: "100.64.0.10",
+        ssh_alias: "lab-box",
+      })),
+    };
+    const copy = vi.spyOn(ipc, "copySshCommand");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(<DeviceActionsBar device={device} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "192.0.2.10" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy SSH Command" }));
+    await waitFor(() => {
+      expect(copy).toHaveBeenCalledWith(device.id, "192.0.2.10");
+    });
+  });
+
+  it("keeps alias copy and preferred-route probe when no address is selected", async () => {
+    const devices = await listDevices();
+    const device = {
+      ...devices[2]!,
+      ip_addresses: ["100.64.0.10", "192.0.2.10"],
+      endpoints: devices[2]!.endpoints.map((endpoint) => ({
+        ...endpoint,
+        host: "100.64.0.10",
+      })),
+    };
+    const copy = vi.spyOn(ipc, "copySshCommand");
+    const probe = vi.spyOn(ipc, "probeDevicePorts");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(<DeviceActionsBar device={device} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy SSH Command" }));
+    fireEvent.click(screen.getByRole("button", { name: "Detect Ports" }));
+    await waitFor(() => {
+      expect(copy).toHaveBeenCalledWith(device.id, null);
+      expect(probe).toHaveBeenCalledWith(device.id, null);
+    });
+  });
+
+  it("probes the selected address when Detect Ports is used", async () => {
+    const devices = await listDevices();
+    const device = {
+      ...devices[2]!,
+      ip_addresses: ["100.64.0.10", "192.0.2.10"],
+      endpoints: devices[2]!.endpoints.map((endpoint) => ({
+        ...endpoint,
+        host: "100.64.0.10",
+      })),
+    };
+    const probe = vi.spyOn(ipc, "probeDevicePorts");
+    render(<DeviceActionsBar device={device} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "192.0.2.10" }));
+    fireEvent.click(screen.getByRole("button", { name: "Detect Ports" }));
+    await waitFor(() => {
+      expect(probe).toHaveBeenCalledWith(device.id, "192.0.2.10");
+    });
+  });
+
+  it("keeps Wait and Connect on the selected address", async () => {
+    const devices = await listDevices();
+    const device = {
+      ...wolDevice(devices[2]!),
+      ip_addresses: ["100.64.0.10", "192.0.2.10"],
+    };
+    vi.spyOn(ipc, "sendWol").mockResolvedValue(undefined);
+    const wait = vi
+      .spyOn(ipc, "waitUntilDeviceReachable")
+      .mockResolvedValue(true);
+    vi.spyOn(ipc, "refreshDiscovery").mockResolvedValue(undefined);
+    vi.spyOn(ipc, "listDevices").mockResolvedValue([device]);
+    const launch = vi.spyOn(ipc, "launchDevice").mockResolvedValue({
+      kind: "command",
+      program: "ssh",
+      args: ["192.0.2.10"],
+      generated_rdp_file: null,
+    });
+
+    render(
+      <DeviceActionsBar
+        device={device}
+        pollIntervalMs={30}
+        waitTimeoutMs={5000}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "192.0.2.10" }));
+    fireEvent.click(screen.getByLabelText("Wait and Connect"));
+    fireEvent.click(screen.getByRole("button", { name: "Wake-on-LAN" }));
+
+    expect(
+      await screen.findByText("Device is reachable. Connecting."),
+    ).toBeInTheDocument();
+    expect(wait).toHaveBeenCalledWith(device.id, "192.0.2.10", 30, 30);
+    expect(launch).toHaveBeenCalledWith(device.id, null, "192.0.2.10");
+  });
+
   it("copies an SSH command and shows Copied feedback", async () => {
     const devices = await listDevices();
     const device = devices.find((item) => item.default_protocol === "ssh")!;
