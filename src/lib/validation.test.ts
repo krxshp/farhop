@@ -1,0 +1,224 @@
+import { describe, expect, it } from "vitest";
+import type { Device, RecentLaunch } from "./types";
+import {
+  customUrlHasEmbeddedSecretWarning,
+  isValidHost,
+  isValidIpv4,
+  isValidIpv6,
+  normalizeMacAddress,
+  normalizeTags,
+  seedDraftFromDevice,
+  seedDraftFromRecent,
+  splitHostAndPort,
+  validateAnydeskTarget,
+  validateCustomUrl,
+  validateHost,
+  validateMacAddress,
+  validateNickname,
+  validatePort,
+  validateRdpFilePath,
+  validateRustdeskTarget,
+  validateUsername,
+} from "./validation";
+
+const sampleDevice: Device = {
+  id: "dev-lab-box",
+  nickname: "lab-box",
+  display_name: "Lab Box",
+  os_hint: "linux",
+  default_protocol: "ssh",
+  pinned: true,
+  hidden: false,
+  mac_address: "aa:bb:cc:dd:ee:ff",
+  wol_broadcast: "192.0.2.255",
+  notes: "Synthetic fixture",
+  endpoints: [
+    {
+      id: "ep-ssh",
+      device_id: "dev-lab-box",
+      protocol: "ssh",
+      host: "192.0.2.40",
+      port: 22,
+      username: "demo",
+      rdp_file_path: null,
+      rustdesk_id: null,
+      anydesk_id: null,
+      custom_url: null,
+      ssh_alias: "lab-box",
+      source: "tailscale",
+      source_key: "node-lab-box",
+      is_primary: true,
+    },
+  ],
+  tags: ["lab"],
+  online_status: "online",
+  ip_addresses: ["192.0.2.40"],
+  created_at: 1,
+  updated_at: 1,
+};
+
+describe("nickname validation", () => {
+  it("normalizes lowercase shortcuts and rejects invalid charset", () => {
+    expect(validateNickname("  Lab   Box ")).toEqual({
+      ok: true,
+      value: "lab box",
+    });
+    expect(validateNickname("lab-box_1.example:rdp").ok).toBe(true);
+    expect(validateNickname("-lab").ok).toBe(false);
+    expect(validateNickname("lab/box").ok).toBe(false);
+    expect(validateNickname("a".repeat(41)).ok).toBe(false);
+  });
+
+  it("rejects a nickname that is already used", () => {
+    const result = validateNickname("lab-box", ["lab-box"]);
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe("host, port, and username validation", () => {
+  it("accepts RFC example IPv4, IPv6, and hostnames", () => {
+    expect(isValidIpv4("192.0.2.50")).toBe(true);
+    expect(isValidIpv6("2001:db8::1")).toBe(true);
+    expect(isValidHost("lab-box.example.test")).toBe(true);
+    expect(splitHostAndPort("100.64.0.10:3389")).toEqual({
+      host: "100.64.0.10",
+      port: 3389,
+    });
+    expect(splitHostAndPort("[2001:db8::1]:3389")).toEqual({
+      host: "2001:db8::1",
+      port: 3389,
+    });
+    expect(validateHost("999.0.2.50").ok).toBe(false);
+    expect(validateHost("-lab.example.test").ok).toBe(false);
+  });
+
+  it("accepts ports 1 through 65535 only", () => {
+    expect(validatePort("1")).toEqual({ ok: true, value: 1 });
+    expect(validatePort("65535")).toEqual({ ok: true, value: 65535 });
+    expect(validatePort("0").ok).toBe(false);
+    expect(validatePort("65536").ok).toBe(false);
+    expect(validatePort("12a").ok).toBe(false);
+  });
+
+  it("rejects usernames with control characters", () => {
+    expect(validateUsername("  alex  ")).toEqual({ ok: true, value: "alex" });
+    expect(validateUsername("al\nex").ok).toBe(false);
+  });
+});
+
+describe("protocol target validation", () => {
+  it("accepts RustDesk IDs and hosts, and rejects short IDs", () => {
+    expect(validateRustdeskTarget("123 456 789")).toEqual({
+      ok: true,
+      value: "123456789",
+    });
+    expect(validateRustdeskTarget("192.0.2.50").ok).toBe(true);
+    expect(validateRustdeskTarget("12345").ok).toBe(false);
+  });
+
+  it("accepts AnyDesk IDs and aliases, and rejects hosts", () => {
+    expect(validateAnydeskTarget("987 654 321")).toEqual({
+      ok: true,
+      value: "987654321",
+    });
+    expect(validateAnydeskTarget("lab-pc@ad").ok).toBe(true);
+    expect(validateAnydeskTarget("192.0.2.50").ok).toBe(false);
+  });
+
+  it("requires .rdp or .rdpw profile paths", () => {
+    expect(validateRdpFilePath("C:\\Profiles\\lab-box.rdp").ok).toBe(true);
+    expect(validateRdpFilePath("/profiles/lab-box.RDPW").ok).toBe(true);
+    expect(validateRdpFilePath("notes.md").ok).toBe(false);
+  });
+});
+
+describe("custom URL validation", () => {
+  it("blocks unsafe schemes", () => {
+    expect(validateCustomUrl("parsec://peer-lab").ok).toBe(true);
+    expect(validateCustomUrl("https://console.example.test").ok).toBe(true);
+    expect(validateCustomUrl("javascript:alert(1)").ok).toBe(false);
+    expect(validateCustomUrl("data:text/html,hi").ok).toBe(false);
+    expect(validateCustomUrl("vbscript:msgbox").ok).toBe(false);
+    expect(validateCustomUrl("file:///tmp/lab.rdp").ok).toBe(false);
+  });
+
+  it("warns when a URL embeds credentials or query tokens", () => {
+    expect(
+      customUrlHasEmbeddedSecretWarning(
+        "https://alex:secret@console.example.test",
+      ),
+    ).toBe(true);
+    expect(
+      customUrlHasEmbeddedSecretWarning(
+        "https://console.example.test/?password=hidden",
+      ),
+    ).toBe(true);
+    expect(customUrlHasEmbeddedSecretWarning("parsec://peer?token=abc")).toBe(
+      true,
+    );
+    expect(
+      customUrlHasEmbeddedSecretWarning(
+        "https://console.example.test/?apiKey=abc",
+      ),
+    ).toBe(true);
+    expect(
+      customUrlHasEmbeddedSecretWarning("https://alex@console.example.test"),
+    ).toBe(false);
+    expect(
+      customUrlHasEmbeddedSecretWarning("https://console.example.test/path"),
+    ).toBe(false);
+  });
+});
+
+describe("MAC and tag helpers", () => {
+  it("normalizes MAC addresses to uppercase colon form", () => {
+    expect(normalizeMacAddress("aa:bb:cc:dd:ee:ff")).toBe("AA:BB:CC:DD:EE:FF");
+    expect(normalizeMacAddress("AA-BB-CC-DD-EE-FF")).toBe("AA:BB:CC:DD:EE:FF");
+    expect(normalizeMacAddress("aabbccddeeff")).toBe("AA:BB:CC:DD:EE:FF");
+    expect(validateMacAddress("aa:bb:cc:dd:ee").ok).toBe(false);
+    expect(validateMacAddress("gg:bb:cc:dd:ee:ff").ok).toBe(false);
+  });
+
+  it("normalizes tags, enforces max length, and deduplicates", () => {
+    expect(normalizeTags(["  Home   Lab ", "home lab", "gpu"])).toEqual({
+      ok: true,
+      value: ["Home Lab", "gpu"],
+    });
+    expect(normalizeTags(["t".repeat(25)]).ok).toBe(false);
+  });
+});
+
+describe("save as device seeding", () => {
+  it("pre-fills a draft from a discovered device", () => {
+    const draft = seedDraftFromDevice(sampleDevice);
+    expect(draft.display_name).toBe("Lab Box");
+    expect(draft.nickname).toBe("lab-box");
+    expect(draft.default_protocol).toBe("ssh");
+    expect(draft.endpoints[0]?.host).toBe("192.0.2.40");
+    expect(draft.endpoints[0]?.source).toBe("tailscale");
+    expect(draft.mac_address).toBe("aa:bb:cc:dd:ee:ff");
+  });
+
+  it("pre-fills a draft from a recent launch payload", () => {
+    const recent: RecentLaunch = {
+      id: "recent-lab",
+      device_id: null,
+      label: "Studio Mac",
+      protocol: "vnc",
+      target_key: "vnc:192.0.2.25",
+      payload_json: JSON.stringify({
+        host: "192.0.2.25",
+        port: 5900,
+        username: "demo",
+        os_hint: "macos",
+      }),
+      launched_at: 2,
+    };
+    const draft = seedDraftFromRecent(recent);
+    expect(draft.display_name).toBe("Studio Mac");
+    expect(draft.default_protocol).toBe("vnc");
+    expect(draft.os_hint).toBe("macos");
+    expect(draft.endpoints[0]?.host).toBe("192.0.2.25");
+    expect(draft.endpoints[0]?.username).toBe("demo");
+  });
+});
