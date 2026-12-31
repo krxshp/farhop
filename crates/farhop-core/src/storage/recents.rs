@@ -21,10 +21,15 @@ pub(crate) fn record_recent(conn: &Connection, recent: &RecentLaunch) -> Result<
         "DELETE FROM recent_launches WHERE protocol = ?1 AND target_key = ?2",
         params![protocol_to_str(recent.protocol), recent.target_key],
     )?;
-    let device_id = match recent.device_id.as_deref() {
-        Some(device_id) if device_exists(conn, device_id)? => Some(device_id.to_string()),
-        _ => None,
-    };
+    // Keep inventory ids even when the machine is only discovered and therefore
+    // absent from the saved `devices` table. Drop the id only when it is missing
+    // or blank after trimming, because an empty id cannot be relaunched.
+    let device_id = recent
+        .device_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
     conn.execute(
         "INSERT INTO recent_launches (
             id, device_id, label, protocol, target_key, payload_json, launched_at
@@ -96,13 +101,4 @@ pub(crate) fn remove_recent(conn: &Connection, id: &str) -> Result<bool, Storage
 pub(crate) fn clear_recents(conn: &Connection) -> Result<(), StorageError> {
     conn.execute("DELETE FROM recent_launches", [])?;
     Ok(())
-}
-
-fn device_exists(conn: &Connection, id: &str) -> Result<bool, StorageError> {
-    let count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM devices WHERE id = ?1",
-        params![id],
-        |row| row.get(0),
-    )?;
-    Ok(count > 0)
 }

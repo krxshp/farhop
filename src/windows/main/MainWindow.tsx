@@ -16,7 +16,7 @@ import {
   deleteDevice,
   getSnapshot,
   launchDevice,
-  launchDirectQuery,
+  launchRecent as relaunchRecent,
   refreshDiscovery,
   removeRecent,
   setDeviceHidden,
@@ -212,11 +212,9 @@ export default function MainWindow() {
   const launchRecent = useCallback(
     async (recent: RecentLaunch) => {
       try {
+        await relaunchRecent(recent.id);
         if (recent.device_id) {
-          await launchDevice(recent.device_id, recent.protocol);
           setSelectedId(recent.device_id);
-        } else {
-          await launchDirectQuery(recent.label, recent.protocol);
         }
         await reload();
       } catch (err: unknown) {
