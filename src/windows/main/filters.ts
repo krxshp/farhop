@@ -1,4 +1,9 @@
-import { deviceTitle, matchQuality, recentLaunchMap } from "../../lib/search";
+import {
+  deviceTitle,
+  matchQuality,
+  protocolLabel,
+  recentLaunchMap,
+} from "../../lib/search";
 import type {
   Device,
   DeviceSource,
@@ -253,6 +258,99 @@ function isTailscaleCgnatIpv4(address: string): boolean {
     return false;
   }
   return octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127;
+}
+
+function pushSearchValue(values: string[], value: string | null | undefined) {
+  const trimmed = value?.trim();
+  if (!trimmed || values.includes(trimmed)) {
+    return;
+  }
+  values.push(trimmed);
+}
+
+function payloadField(
+  payload: Record<string, unknown>,
+  key: string,
+): string | null {
+  const value = payload[key];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function parseRecentPayload(
+  payloadJson: string,
+): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(payloadJson) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function recentTargetDestination(recent: RecentLaunch): string | null {
+  const key = recent.target_key.trim();
+  if (!key) {
+    return null;
+  }
+  const prefix = `${recent.protocol}:`;
+  if (key.startsWith(prefix)) {
+    const destination = key.slice(prefix.length).trim();
+    return destination || null;
+  }
+  const splitAt = key.indexOf(":");
+  if (splitAt >= 0) {
+    const destination = key.slice(splitAt + 1).trim();
+    return destination || null;
+  }
+  return key;
+}
+
+export function recordedRecentHosts(recent: RecentLaunch): string[] {
+  const hosts: string[] = [];
+  const payload = parseRecentPayload(recent.payload_json);
+  if (payload) {
+    pushSearchValue(hosts, payloadField(payload, "host"));
+    pushSearchValue(hosts, payloadField(payload, "query"));
+    pushSearchValue(hosts, payloadField(payload, "ssh_alias"));
+    pushSearchValue(hosts, payloadField(payload, "alias"));
+    pushSearchValue(hosts, payloadField(payload, "rustdesk_id"));
+    pushSearchValue(hosts, payloadField(payload, "anydesk_id"));
+    pushSearchValue(hosts, payloadField(payload, "custom_url"));
+    pushSearchValue(hosts, payloadField(payload, "rdp_file"));
+    pushSearchValue(hosts, payloadField(payload, "rdp_file_path"));
+  }
+  pushSearchValue(hosts, recentTargetDestination(recent));
+  return hosts;
+}
+
+export function recentMatchesQuery(
+  recent: RecentLaunch,
+  query: string,
+): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) {
+    return true;
+  }
+  const fields = [
+    recent.label,
+    recent.protocol,
+    protocolLabel(recent.protocol),
+    ...recordedRecentHosts(recent),
+  ];
+  return fields.some((field) => field.trim().toLowerCase().includes(needle));
+}
+
+export function filterRecents(
+  recents: RecentLaunch[],
+  query: string,
+): RecentLaunch[] {
+  if (!query.trim()) {
+    return recents;
+  }
+  return recents.filter((recent) => recentMatchesQuery(recent, query));
 }
 
 export function addressKind(address: string): "Tailscale" | "LAN" {
