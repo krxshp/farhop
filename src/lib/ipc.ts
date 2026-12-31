@@ -104,6 +104,7 @@ function device(
     ip_addresses: [host],
     created_at: 1,
     updated_at: 1,
+    saved: true,
   };
 }
 
@@ -205,6 +206,21 @@ let mockStore = createMockStore();
 
 export function resetMockBackend(): void {
   mockStore = createMockStore();
+}
+
+export function seedMockDevice(deviceRecord: Device): void {
+  const next: Device = {
+    ...deviceRecord,
+    endpoints: deviceRecord.endpoints.map((entry) => ({ ...entry })),
+    tags: [...deviceRecord.tags],
+    ip_addresses: [...deviceRecord.ip_addresses],
+  };
+  const index = mockStore.devices.findIndex((item) => item.id === next.id);
+  if (index >= 0) {
+    mockStore.devices[index] = next;
+  } else {
+    mockStore.devices.push(next);
+  }
 }
 
 export function setMockHotkeyError(error: string | null): void {
@@ -330,10 +346,11 @@ export async function upsertDevice(deviceRecord: Device): Promise<void> {
     const index = mockStore.devices.findIndex(
       (item) => item.id === deviceRecord.id,
     );
+    const savedRecord = { ...deviceRecord, saved: true };
     if (index >= 0) {
-      mockStore.devices[index] = deviceRecord;
+      mockStore.devices[index] = savedRecord;
     } else {
-      mockStore.devices.push(deviceRecord);
+      mockStore.devices.push(savedRecord);
     }
     return;
   }
@@ -356,7 +373,9 @@ export async function setDevicePinned(
   pinned: boolean,
 ): Promise<boolean> {
   if (!isTauriRuntime()) {
-    findDevice(deviceId).pinned = pinned;
+    const device = findDevice(deviceId);
+    device.pinned = pinned;
+    device.saved = true;
     return true;
   }
   return invokeCommand<boolean>("set_device_pinned", { deviceId, pinned });
@@ -367,7 +386,9 @@ export async function setDeviceHidden(
   hidden: boolean,
 ): Promise<boolean> {
   if (!isTauriRuntime()) {
-    findDevice(deviceId).hidden = hidden;
+    const device = findDevice(deviceId);
+    device.hidden = hidden;
+    device.saved = true;
     return true;
   }
   return invokeCommand<boolean>("set_device_hidden", { deviceId, hidden });

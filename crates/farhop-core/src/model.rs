@@ -102,6 +102,9 @@ pub struct Device {
     pub ip_addresses: Vec<String>,
     pub created_at: i64,
     pub updated_at: i64,
+    /// True when this machine exists in local storage.
+    #[serde(default)]
+    pub saved: bool,
 }
 
 /// A previously launched connection, used for Recents.

@@ -260,6 +260,7 @@ fn decode_device(conn: &Connection, raw: DeviceRow) -> Result<Device, StorageErr
         ip_addresses: Vec::new(),
         created_at: raw.created_at,
         updated_at: raw.updated_at,
+        saved: true,
     })
 }
 
