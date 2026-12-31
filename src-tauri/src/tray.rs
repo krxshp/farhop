@@ -286,6 +286,7 @@ fn launch_recent_from_tray<R: Runtime>(app: &AppHandle<R>, recent_id: &str) {
         let _ = state.launch_recent(recent_id);
         let _ = windows::hide_quick_switcher(app);
         let _ = rebuild_tray_menu(app, &state);
+        emit_inventory_events(app, &state);
     }
 }
 
@@ -296,6 +297,7 @@ fn launch_from_tray<R: Runtime>(app: &AppHandle<R>, device_id: &str, protocol: O
     let _ = state.launch_device(device_id, protocol, None);
     let _ = windows::hide_quick_switcher(app);
     let _ = rebuild_tray_menu(app, &state);
+    emit_inventory_events(app, &state);
 }
 
 /// Emits device and status events after inventory changes.
