@@ -853,6 +853,149 @@ function parseLaunchPlan(payloadJson: string): Record<string, unknown> | null {
   }
 }
 
+function parseRecentPayload(
+  payloadJson: string,
+): Record<string, unknown> | null {
+  try {
+    const record = asRecord(JSON.parse(payloadJson) as unknown);
+    if (!record) {
+      return null;
+    }
+    const kind = record.kind;
+    if (kind === "command" || kind === "open_uri" || kind === "open_file") {
+      return null;
+    }
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+function payloadString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function payloadPort(value: unknown): string {
+  if (typeof value === "number") {
+    const port = normalizePort(value);
+    return port === null ? "" : String(port);
+  }
+  if (typeof value === "string") {
+    const port = normalizePort(value);
+    return port === null ? "" : String(port);
+  }
+  return "";
+}
+
+function applyRecentPayload(
+  endpoint: EndpointDraft,
+  protocol: Protocol,
+  payload: Record<string, unknown>,
+): void {
+  const username = payloadString(payload.username);
+  if (username) {
+    endpoint.username = username;
+  }
+  const port = payloadPort(payload.port);
+  if (port) {
+    endpoint.port = port;
+  }
+
+  const host = payloadString(payload.host);
+  if (protocol === "ssh") {
+    const alias =
+      payloadString(payload.ssh_alias) || payloadString(payload.alias);
+    if (alias) {
+      endpoint.ssh_alias = alias;
+    }
+    if (host) {
+      applyHostAndOptionalPort(endpoint, host);
+      if (port) {
+        endpoint.port = port;
+      }
+    }
+    return;
+  }
+  if (protocol === "rdp") {
+    if (host) {
+      applyHostAndOptionalPort(endpoint, host);
+      if (port) {
+        endpoint.port = port;
+      }
+    }
+    const rdpFile =
+      payloadString(payload.rdp_file) || payloadString(payload.rdp_file_path);
+    if (
+      rdpFile &&
+      isRdpProfilePath(rdpFile) &&
+      !isGeneratedRdpCachePath(rdpFile, null)
+    ) {
+      endpoint.rdp_file_path = rdpFile;
+    }
+    return;
+  }
+  if (protocol === "vnc") {
+    if (host) {
+      applyHostAndOptionalPort(endpoint, host);
+      if (port) {
+        endpoint.port = port;
+      }
+    }
+    return;
+  }
+  if (protocol === "rustdesk") {
+    const rustdeskId = payloadString(payload.rustdesk_id);
+    if (rustdeskId) {
+      endpoint.rustdesk_id = rustdeskId;
+    }
+    if (host) {
+      endpoint.host = host;
+    } else if (rustdeskId) {
+      const compact = rustdeskId.replace(/\s/g, "");
+      if (!/^[0-9]{6,12}$/.test(compact)) {
+        const normalized = normalizeHost(rustdeskId);
+        if (normalized) {
+          endpoint.host = normalized;
+        }
+      }
+    }
+    return;
+  }
+  if (protocol === "anydesk") {
+    const anydeskId = payloadString(payload.anydesk_id);
+    if (anydeskId) {
+      endpoint.anydesk_id = anydeskId;
+    }
+    return;
+  }
+  const customUrl = payloadString(payload.custom_url);
+  if (customUrl) {
+    endpoint.custom_url = customUrl;
+  }
+}
+
+function endpointHasRecentDestination(
+  endpoint: EndpointDraft,
+  protocol: Protocol,
+): boolean {
+  if (protocol === "url") {
+    return Boolean(endpoint.custom_url.trim());
+  }
+  if (protocol === "rustdesk") {
+    return Boolean(endpoint.rustdesk_id.trim() || endpoint.host.trim());
+  }
+  if (protocol === "anydesk") {
+    return Boolean(endpoint.anydesk_id.trim());
+  }
+  if (protocol === "rdp") {
+    return Boolean(endpoint.rdp_file_path.trim() || endpoint.host.trim());
+  }
+  if (protocol === "ssh") {
+    return Boolean(endpoint.ssh_alias.trim() || endpoint.host.trim());
+  }
+  return Boolean(endpoint.host.trim());
+}
+
 function normalizePathKey(value: string): string {
   return value.trim().replace(/\\/g, "/").toLowerCase();
 }
@@ -1060,12 +1203,18 @@ export function seedDraftFromRecent(recent: RecentLaunch): DeviceFormDraft {
   draft.id = createId();
 
   const plan = parseLaunchPlan(recent.payload_json);
-  const target =
-    targetFromRecent(recent).trim() ||
-    destinationFromLaunchPlan(recent.protocol, plan);
+  const payload = parseRecentPayload(recent.payload_json);
   const endpoint = emptyEndpointDraft(recent.protocol);
   endpoint.is_primary = true;
-  applyRecentDestination(endpoint, recent.protocol, target, plan);
+  if (payload) {
+    applyRecentPayload(endpoint, recent.protocol, payload);
+  }
+  if (!endpointHasRecentDestination(endpoint, recent.protocol)) {
+    const target =
+      targetFromRecent(recent).trim() ||
+      destinationFromLaunchPlan(recent.protocol, plan);
+    applyRecentDestination(endpoint, recent.protocol, target, plan);
+  }
 
   if (recent.protocol === "rdp" && !endpoint.rdp_file_path && !endpoint.host) {
     const originalPath = originalRdpPathFromPlan(plan);
