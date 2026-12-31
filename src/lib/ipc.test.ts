@@ -137,6 +137,9 @@ describe("mock backend", () => {
     await expect(launchDirectQuery("hidden-peer", "ssh")).rejects.toThrow(
       "That query is not a known device or connection target.",
     );
+    await expect(launchDirectQuery("hidden-peer-ssh", "ssh")).rejects.toThrow(
+      "That query is not a known device or connection target.",
+    );
     const snapshot = await getSnapshot();
     expect(snapshot.recents.map((item) => item.device_id)).toEqual([
       "dev-workstation",
@@ -152,6 +155,49 @@ describe("mock backend", () => {
     const afterUrl = await getSnapshot();
     expect(afterUrl.recents[0]?.device_id).toBeNull();
     expect(afterUrl.recents[0]?.label).toBe("ssh://alex@192.0.2.10");
+  });
+
+  it("launches a visible machine from an SSH alias query", async () => {
+    const visible: Device = {
+      id: "dev-lab-jump",
+      nickname: "jump-box",
+      display_name: "Jump Box",
+      os_hint: "linux",
+      default_protocol: "ssh",
+      pinned: false,
+      hidden: false,
+      mac_address: null,
+      wol_broadcast: null,
+      notes: null,
+      endpoints: [
+        {
+          id: "dev-lab-jump-ssh",
+          device_id: "dev-lab-jump",
+          protocol: "ssh",
+          host: "192.0.2.20",
+          port: 22,
+          username: "demo",
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: "lab-jump",
+          source: "ssh_config",
+          source_key: "lab-jump",
+          is_primary: true,
+        },
+      ],
+      tags: ["lab"],
+      online_status: "unknown",
+      ip_addresses: ["192.0.2.20"],
+      created_at: 1,
+      updated_at: 1,
+    };
+    await upsertDevice(visible);
+    await launchDirectQuery("lab-jump", "ssh");
+    const snapshot = await getSnapshot();
+    expect(snapshot.recents[0]?.device_id).toBe("dev-lab-jump");
+    expect(snapshot.recents[0]?.label).toBe("Jump Box");
   });
 
   it("relaunches a recorded recent by id", async () => {

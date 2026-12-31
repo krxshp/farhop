@@ -587,7 +587,10 @@ export async function launchDirectQuery(
         !item.hidden &&
         (item.id.toLowerCase() === needle ||
           item.nickname?.toLowerCase() === needle ||
-          item.display_name.toLowerCase() === needle),
+          item.display_name.toLowerCase() === needle ||
+          item.endpoints.some(
+            (endpoint) => endpoint.ssh_alias?.trim().toLowerCase() === needle,
+          )),
     );
     if (found) {
       return launchDevice(found.id, protocolOverride ?? null, null);

@@ -635,6 +635,25 @@ fn exact_hidden_name_does_not_launch_from_direct_query() {
 }
 
 #[test]
+fn exact_hidden_ssh_alias_does_not_launch_from_direct_query() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    save_and_rebuild(&state, &hidden_peer_device());
+    let error = state
+        .launch_direct_query("hidden-peer-ssh", Some("ssh"))
+        .expect_err("hidden SSH alias must not launch");
+    let recents = state.storage.list_recents(10).unwrap();
+    std::env::remove_var(DRY_RUN_ENV);
+    assert_eq!(
+        error,
+        "That query is not a known device or connection target."
+    );
+    assert!(recents.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn hidden_machine_address_and_url_still_direct_connect() {
     let _guard = lock_env();
     let _dry_run = DryRunGuard::start();
@@ -674,6 +693,24 @@ fn visible_device_name_still_launches_from_direct_query() {
         LaunchPlan::Command { .. } | LaunchPlan::OpenUri { .. } | LaunchPlan::OpenFile { .. }
     ));
     assert_eq!(recents[0].device_id.as_deref(), Some("dev-lab-box"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn visible_machine_launches_from_ssh_alias_query() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    let mut device = ssh_alias_device("dev-lab-jump");
+    device.nickname = Some("jump-box".to_string());
+    device.display_name = "Jump Box".to_string();
+    save_and_rebuild(&state, &device);
+    let plan = state.launch_direct_query("lab-jump", Some("ssh")).unwrap();
+    let recents = state.storage.list_recents(10).unwrap();
+    std::env::remove_var(DRY_RUN_ENV);
+    assert!(plan_mentions_host(&plan, "lab-jump"));
+    assert!(!plan_mentions_host(&plan, "192.0.2.10"));
+    assert_eq!(recents[0].device_id.as_deref(), Some("dev-lab-jump"));
     let _ = std::fs::remove_dir_all(dir);
 }
 
