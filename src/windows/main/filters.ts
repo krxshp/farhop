@@ -210,9 +210,38 @@ export function filterAndSortDevices(
   return filtered;
 }
 
+function parseIpv4Octets(
+  address: string,
+): [number, number, number, number] | null {
+  const parts = address.split(".");
+  if (parts.length !== 4) {
+    return null;
+  }
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) {
+      return null;
+    }
+    const value = Number(part);
+    if (value > 255) {
+      return null;
+    }
+    octets.push(value);
+  }
+  return [octets[0], octets[1], octets[2], octets[3]];
+}
+
+function isTailscaleCgnatIpv4(address: string): boolean {
+  const octets = parseIpv4Octets(address);
+  if (!octets) {
+    return false;
+  }
+  return octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127;
+}
+
 export function addressKind(address: string): "Tailscale" | "LAN" {
   const trimmed = address.trim();
-  if (trimmed.startsWith("100.")) {
+  if (isTailscaleCgnatIpv4(trimmed)) {
     return "Tailscale";
   }
   if (trimmed.toLowerCase().startsWith("fd7a:115c:a1e0:")) {
