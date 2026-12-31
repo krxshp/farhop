@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+# Draft Winget default locale manifest for krxshp.Farhop.
+# Do not submit this file to microsoft/winget-pkgs until Krish approves
+# and publishes the v0.1.0 GitHub Release.
+
+PackageIdentifier: krxshp.Farhop
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: Krish Patel
+PublisherUrl: https://github.com/krxshp
+PublisherSupportUrl: https://github.com/krxshp/farhop/issues
+Author: Krish Patel
+PackageName: Farhop
+PackageUrl: https://github.com/krxshp/farhop
+License: MIT
+LicenseUrl: https://github.com/krxshp/farhop/blob/main/LICENSE
+Copyright: Copyright (c) 2026 Krish Patel
+ShortDescription: Find and open remote machines
+Description: Farhop is a lightweight, local-first desktop launcher that discovers machines over Tailscale and the local network, then opens them in the remote clients you already use.
+Moniker: farhop
+Tags:
+  - anydesk
+  - farhop
+  - launcher
+  - rdp
+  - remote-desktop
+  - rustdesk
+  - ssh
+  - tailscale
+  - vnc
+ReleaseNotesUrl: https://github.com/krxshp/farhop/releases/tag/v0.1.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
