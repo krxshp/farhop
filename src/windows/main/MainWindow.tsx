@@ -169,7 +169,8 @@ export default function MainWindow() {
     [devices, query, recents, showHidden, sort, view],
   );
 
-  const selectedDevice = devices.find((item) => item.id === selectedId) ?? null;
+  const selectedDevice = visible.find((item) => item.id === selectedId) ?? null;
+  const visibleSelectedId = selectedDevice?.id ?? null;
 
   const existingNicknames = useMemo(
     () =>
@@ -406,7 +407,7 @@ export default function MainWindow() {
             recentsView={view.kind === "recents"}
             query={query}
             sort={sort}
-            selectedId={selectedId}
+            selectedId={visibleSelectedId}
             showOnboarding={onboardingVisible}
             searchRef={searchRef}
             onQueryChange={setQuery}
