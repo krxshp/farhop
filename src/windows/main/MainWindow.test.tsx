@@ -800,6 +800,99 @@ describe("MainWindow", () => {
     });
   });
 
+  it("shows sidebar source counts for reconciled machines, not provider totals", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "dev-lab-box",
+        display_name: "lab-box",
+        os_hint: "windows",
+        default_protocol: "rdp",
+        ip_addresses: ["100.64.0.22", "192.0.2.10"],
+        endpoints: [
+          {
+            id: "ep-lab-box-ts",
+            device_id: "dev-lab-box",
+            protocol: "rdp",
+            host: "100.64.0.22",
+            port: 3389,
+            username: null,
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "tailscale",
+            source_key: "node-lab-box",
+            is_primary: true,
+          },
+          {
+            id: "ep-lab-box-mdns",
+            device_id: "dev-lab-box",
+            protocol: "ssh",
+            host: "192.0.2.10",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "mdns",
+            source_key: "lab-box.local",
+            is_primary: false,
+          },
+        ],
+      }),
+    );
+    await upsertDevice(
+      extraDevice({
+        id: "dev-hidden-peer",
+        display_name: "hidden-peer",
+        hidden: true,
+        ip_addresses: ["192.0.2.90"],
+        endpoints: [
+          {
+            id: "ep-hidden-peer-ts",
+            device_id: "dev-hidden-peer",
+            protocol: "ssh",
+            host: "192.0.2.90",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "tailscale",
+            source_key: "node-hidden-peer",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await renderMainWindow();
+
+    const tailscale = screen.getByRole("button", { name: "Tailscale" });
+    const mdns = screen.getByRole("button", { name: "Local Network (mDNS)" });
+    const saved = screen.getByRole("button", { name: "Saved (Manual)" });
+
+    expect(tailscale).toHaveTextContent("2");
+    expect(mdns).toHaveTextContent("1");
+    expect(saved).toHaveTextContent("3");
+    expect(tailscale.querySelector("span.h-2")).not.toBeNull();
+
+    fireEvent.click(tailscale);
+    expect(await screen.findByText("lab-box")).toBeInTheDocument();
+    expect(screen.getByText("workstation")).toBeInTheDocument();
+    expect(screen.queryByText("hidden-peer")).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Show hidden machines" }),
+    );
+    expect(tailscale).toHaveTextContent("3");
+    expect(await screen.findByText("hidden-peer")).toBeInTheDocument();
+  });
+
   it("supports keyboard search, selection, connect, and add shortcuts", async () => {
     await renderMainWindow();
     const shell = screen.getByTestId("main-window");

@@ -194,7 +194,7 @@ export default function Sidebar({
                   <span className="truncate">{item.label}</span>
                 </span>
                 <span className="text-xs opacity-80">
-                  {sourceCount(devices, providers, item.source)}
+                  {sourceCount(devices, item.source, showHidden)}
                 </span>
               </button>
             );

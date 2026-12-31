@@ -128,15 +128,11 @@ export function countOnline(devices: Device[]): {
 
 export function sourceCount(
   devices: Device[],
-  providers: ProviderStatus[],
   source: DeviceSource,
+  showHidden = false,
 ): number {
-  const provider = providers.find((item) => item.source === source);
-  if (provider) {
-    return provider.device_count;
-  }
-  return devices.filter(
-    (device) => !device.hidden && deviceHasSource(device, source),
+  return visibleDevices(devices, showHidden).filter((device) =>
+    deviceHasSource(device, source),
   ).length;
 }
 
