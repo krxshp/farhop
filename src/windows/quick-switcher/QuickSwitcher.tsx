@@ -307,6 +307,15 @@ export default function QuickSwitcher() {
       actions.push({ id: "copy-address", label: "Copy Address" });
     }
     actions.push({ id: "copy-ssh", label: "Copy SSH Command" });
+    if (addresses.length > 1) {
+      for (const address of addresses) {
+        actions.push({
+          id: `copy-ssh-${address}`,
+          label: `Copy SSH ${address}`,
+          hint: "SSH",
+        });
+      }
+    }
     actions.push({
       id: "pin",
       label: device.pinned ? "Unpin" : "Pin",
@@ -473,9 +482,12 @@ export default function QuickSwitcher() {
         await copyText(address, "Address copied");
         return;
       }
-      if (action.id === "copy-ssh") {
+      if (action.id === "copy-ssh" || action.id.startsWith("copy-ssh-")) {
+        const hostOverride = action.id.startsWith("copy-ssh-")
+          ? action.id.slice("copy-ssh-".length)
+          : null;
         try {
-          const command = await copySshCommand(device.id);
+          const command = await copySshCommand(device.id, hostOverride);
           if (!command) {
             showToast({
               tone: "error",
