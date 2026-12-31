@@ -6,6 +6,27 @@ A fast app for Mac and Windows that finds your devices over Tailscale and your l
 
 Status: planning in progress.
 
+## Development
+
+Requirements: Rust stable, Node.js, and pnpm.
+
+```bash
+pnpm install
+pnpm tauri dev
+```
+
+Headless checks:
+
+```bash
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+```
+
 ## License
 
 [MIT](LICENSE)
