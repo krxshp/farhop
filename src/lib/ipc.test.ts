@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { dispatchMockAppEvent, subscribeAppEvents } from "./events";
 import {
+  getSettings,
   getSnapshot,
   launchDevice,
   launchDirectQuery,
@@ -65,6 +66,11 @@ describe("mock backend", () => {
     await expect(copySshCommand(base.id, "100.64.0.10")).resolves.toBe(
       "ssh demo@100.64.0.10",
     );
+    await expect(probeDevicePorts(base.id, "192.0.2.10")).rejects.toThrow(
+      "Port probing is off",
+    );
+    const settings = await getSettings();
+    await saveSettings({ ...settings, port_probing_enabled: true });
     await expect(probeDevicePorts(base.id, "192.0.2.10")).resolves.toEqual([
       { port: 22, protocol: "ssh" },
     ]);
