@@ -51,12 +51,13 @@ Optional features, then confirm `ssh.exe` runs in a terminal.
 Farhop chooses the SSH launcher in this order:
 
 1. Your preferred SSH app, if set
-2. Windows Terminal, if `wt.exe` is available
-3. OpenSSH `ssh.exe`
+2. Windows Terminal, if `wt.exe` is available on `PATH` or at
+   `%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe`
+3. OpenSSH `ssh.exe` in a new console window
 
 Windows Terminal starts a tab with `wt.exe new-tab -- ssh ...`. That keeps
-the session in a modern terminal. Direct `ssh.exe` works without Windows
-Terminal, but it uses a simpler console window.
+the session in a modern terminal. Direct `ssh.exe` opens a visible console
+window so the SSH session is not hidden.
 
 Notes:
 
