@@ -259,17 +259,10 @@ fn launch_recent_from_tray<R: Runtime>(app: &AppHandle<R>, recent_id: &str) {
         return;
     };
     let recents = state.storage.list_recents(50).unwrap_or_default();
-    if let Some(recent) = recents.into_iter().find(|item| item.id == recent_id) {
-        if let Some(device_id) = recent.device_id {
-            let protocol = serde_json::to_value(recent.protocol)
-                .ok()
-                .and_then(|value| value.as_str().map(ToOwned::to_owned));
-            launch_from_tray(app, &device_id, protocol.as_deref());
-        } else if let Ok(query) = serde_json::from_str::<serde_json::Value>(&recent.payload_json) {
-            let _ = query;
-            let _ = state.launch_direct_query(&recent.label, None);
-            let _ = rebuild_tray_menu(app, &state);
-        }
+    if recents.iter().any(|item| item.id == recent_id) {
+        let _ = state.launch_recent(recent_id);
+        let _ = windows::hide_quick_switcher(app);
+        let _ = rebuild_tray_menu(app, &state);
     }
 }
 
