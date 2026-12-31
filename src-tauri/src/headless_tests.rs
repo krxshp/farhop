@@ -1,7 +1,7 @@
 //! Headless desktop-shell tests that do not need a live display server.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use farhop_core::launcher::LaunchPlan;
 use farhop_core::model::{
@@ -20,6 +20,27 @@ use crate::state::{
 use crate::tray::{build_tray_menu_model, tray_recent_can_launch};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_env() -> MutexGuard<'static, ()> {
+    ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+struct DryRunGuard;
+
+impl DryRunGuard {
+    fn start() -> Self {
+        std::env::set_var(DRY_RUN_ENV, "1");
+        Self
+    }
+}
+
+impl Drop for DryRunGuard {
+    fn drop(&mut self) {
+        std::env::remove_var(DRY_RUN_ENV);
+    }
+}
 
 fn temp_state() -> (AppState, PathBuf) {
     let dir = std::env::temp_dir().join(format!("farhop-state-{}", Uuid::new_v4()));
@@ -67,7 +88,7 @@ fn sample_device(id: &str, name: &str, host: &str, pinned: bool) -> Device {
 
 #[test]
 fn smoke_test_flag_is_detected() {
-    let _guard = ENV_LOCK.lock().unwrap();
+    let _guard = lock_env();
     std::env::set_var(SMOKE_TEST_ENV, "1");
     let enabled = smoke_test_enabled();
     std::env::remove_var(SMOKE_TEST_ENV);
@@ -76,7 +97,7 @@ fn smoke_test_flag_is_detected() {
 
 #[test]
 fn data_dir_override_is_used_when_set() {
-    let _guard = ENV_LOCK.lock().unwrap();
+    let _guard = lock_env();
     let dir = std::env::temp_dir().join(format!("farhop-data-{}", Uuid::new_v4()));
     std::env::set_var(DATA_DIR_ENV, &dir);
     let resolved = resolve_data_dir(Some(PathBuf::from("ignored-default")));
@@ -161,8 +182,8 @@ fn snapshot_marks_persisted_discovered_devices_as_saved() {
 
 #[test]
 fn dry_run_launch_records_recent_without_requiring_a_client() {
-    let _guard = ENV_LOCK.lock().unwrap();
-    std::env::set_var(DRY_RUN_ENV, "1");
+    let _guard = lock_env();
+    let _dry_run = DryRunGuard::start();
     let (state, dir) = temp_state();
     state
         .storage
@@ -182,9 +203,47 @@ fn dry_run_launch_records_recent_without_requiring_a_client() {
         LaunchPlan::Command { .. } | LaunchPlan::OpenUri { .. } | LaunchPlan::OpenFile { .. }
     ));
     let recents = state.storage.list_recents(10).unwrap();
-    std::env::remove_var(DRY_RUN_ENV);
+    let snapshot = state.snapshot().unwrap();
     assert_eq!(recents.len(), 1);
     assert_eq!(recents[0].label, "homelab-vm");
+    assert_eq!(snapshot.recents[0].label, "homelab-vm");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn snapshot_recents_include_lab_jump_and_direct_address_launches() {
+    let _guard = lock_env();
+    let _dry_run = DryRunGuard::start();
+    let (state, dir) = temp_state();
+    // Recents collapse by protocol plus target key. Preferring ssh_alias
+    // keeps the named lab-jump launch distinct from a later 192.0.2.10 query.
+    let mut device = sample_device("dev-lab-jump", "lab-jump", "192.0.2.10", false);
+    device.endpoints[0].ssh_alias = Some("lab-jump".to_string());
+    state.storage.upsert_device(&device).unwrap();
+    state.rebuild_from_storage().unwrap();
+    state
+        .launch_device("dev-lab-jump", Some("ssh"), None)
+        .unwrap();
+    state
+        .launch_direct_query("192.0.2.10", Some("ssh"))
+        .unwrap();
+    let snapshot = state.snapshot().unwrap();
+    assert!(snapshot
+        .recents
+        .iter()
+        .any(|recent| recent.label == "lab-jump"));
+    assert!(snapshot
+        .recents
+        .iter()
+        .any(|recent| recent.label == "192.0.2.10"));
+    assert!(snapshot
+        .recents
+        .iter()
+        .any(|recent| recent.target_key == "ssh:lab-jump"));
+    assert!(snapshot
+        .recents
+        .iter()
+        .any(|recent| recent.target_key == "ssh:192.0.2.10"));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -346,8 +405,8 @@ fn assert_rdp_connects_to_host(plan: &LaunchPlan, profile: &std::path::Path, hos
 
 #[test]
 fn merged_rdp_profile_host_override_connects_to_that_host() {
-    let _guard = ENV_LOCK.lock().unwrap();
-    std::env::set_var(DRY_RUN_ENV, "1");
+    let _guard = lock_env();
+    let _dry_run = DryRunGuard::start();
     let (state, dir) = temp_state();
     let profile = dir.join("lab-box.rdp");
     std::fs::write(
@@ -405,7 +464,6 @@ fn merged_rdp_profile_host_override_connects_to_that_host() {
         .find(|item| item.payload_json.contains("\"host\":\"100.64.0.10\""))
         .expect("host override recent");
     let replay = state.launch_recent(&override_recent.id).unwrap();
-    std::env::remove_var(DRY_RUN_ENV);
     assert_rdp_connects_to_host(&replay, &profile, "100.64.0.10");
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -447,8 +505,8 @@ fn ssh_alias_device(id: &str) -> Device {
 
 #[test]
 fn ssh_alias_launch_keeps_alias_unless_a_different_host_is_chosen() {
-    let _guard = ENV_LOCK.lock().unwrap();
-    std::env::set_var(DRY_RUN_ENV, "1");
+    let _guard = lock_env();
+    let _dry_run = DryRunGuard::start();
     let (state, dir) = temp_state();
     let device = ssh_alias_device("dev-lab-jump");
     save_and_rebuild(&state, &device);
@@ -468,7 +526,6 @@ fn ssh_alias_launch_keeps_alias_unless_a_different_host_is_chosen() {
     let host_plan = state
         .launch_device("dev-lab-jump", Some("ssh"), Some("192.0.2.10"))
         .unwrap();
-    std::env::remove_var(DRY_RUN_ENV);
     assert!(plan_mentions_host(&host_plan, "192.0.2.10"));
     assert!(!plan_mentions_host(&host_plan, "lab-jump"));
 
@@ -488,8 +545,8 @@ fn ssh_alias_launch_keeps_alias_unless_a_different_host_is_chosen() {
 
 #[test]
 fn discovered_device_recents_keep_inventory_id_and_relaunch() {
-    let _guard = ENV_LOCK.lock().unwrap();
-    std::env::set_var(DRY_RUN_ENV, "1");
+    let _guard = lock_env();
+    let _dry_run = DryRunGuard::start();
     let (state, dir) = temp_state();
     let device = discovered_device(
         "discovered:tailscale:node-lab",
@@ -513,7 +570,6 @@ fn discovered_device_recents_keep_inventory_id_and_relaunch() {
         Some("discovered:tailscale:node-lab")
     );
     let replay = state.launch_recent(&recents[0].id).unwrap();
-    std::env::remove_var(DRY_RUN_ENV);
     assert!(plan_mentions_host(&replay, "192.0.2.10"));
     let replayed = state.storage.list_recents(10).unwrap();
     assert_eq!(
@@ -525,8 +581,8 @@ fn discovered_device_recents_keep_inventory_id_and_relaunch() {
 
 #[test]
 fn tray_direct_recent_keeps_recorded_protocol_and_host_port() {
-    let _guard = ENV_LOCK.lock().unwrap();
-    std::env::set_var(DRY_RUN_ENV, "1");
+    let _guard = lock_env();
+    let _dry_run = DryRunGuard::start();
     let (state, dir) = temp_state();
     state
         .launch_direct_query("lab-node.example.ts.net:3390", Some("rdp"))
@@ -538,7 +594,6 @@ fn tray_direct_recent_keeps_recorded_protocol_and_host_port() {
     assert!(recents[0].payload_json.contains("lab-node.example.ts.net"));
     assert!(recents[0].payload_json.contains("3390"));
     state.relaunch_recent(&recents[0]).unwrap();
-    std::env::remove_var(DRY_RUN_ENV);
     let replayed = state.storage.list_recents(1).unwrap();
     assert_eq!(replayed[0].protocol, Protocol::Rdp);
     assert!(replayed[0]
@@ -549,15 +604,14 @@ fn tray_direct_recent_keeps_recorded_protocol_and_host_port() {
 
 #[test]
 fn exact_hidden_name_does_not_launch_from_direct_query() {
-    let _guard = ENV_LOCK.lock().unwrap();
-    std::env::set_var(DRY_RUN_ENV, "1");
+    let _guard = lock_env();
+    let _dry_run = DryRunGuard::start();
     let (state, dir) = temp_state();
     save_and_rebuild(&state, &hidden_peer_device());
     let error = state
         .launch_direct_query("hidden-peer", Some("ssh"))
         .expect_err("hidden name must not launch");
     let recents = state.storage.list_recents(10).unwrap();
-    std::env::remove_var(DRY_RUN_ENV);
     assert_eq!(
         error,
         "That query is not a known device or connection target."
@@ -568,8 +622,8 @@ fn exact_hidden_name_does_not_launch_from_direct_query() {
 
 #[test]
 fn hidden_machine_address_and_url_still_direct_connect() {
-    let _guard = ENV_LOCK.lock().unwrap();
-    std::env::set_var(DRY_RUN_ENV, "1");
+    let _guard = lock_env();
+    let _dry_run = DryRunGuard::start();
     let (state, dir) = temp_state();
     save_and_rebuild(&state, &hidden_peer_device());
     let ip_plan = state
@@ -583,7 +637,6 @@ fn hidden_machine_address_and_url_still_direct_connect() {
     let url_plan = state
         .launch_direct_query("ssh://alex@192.0.2.10", None)
         .unwrap();
-    std::env::remove_var(DRY_RUN_ENV);
     assert!(plan_mentions_host(&url_plan, "192.0.2.10"));
     assert!(!plan_mentions_host(&url_plan, "hidden-peer-ssh"));
     let recents = state.storage.list_recents(10).unwrap();
@@ -593,8 +646,8 @@ fn hidden_machine_address_and_url_still_direct_connect() {
 
 #[test]
 fn visible_device_name_still_launches_from_direct_query() {
-    let _guard = ENV_LOCK.lock().unwrap();
-    std::env::set_var(DRY_RUN_ENV, "1");
+    let _guard = lock_env();
+    let _dry_run = DryRunGuard::start();
     let (state, dir) = temp_state();
     save_and_rebuild(
         &state,
@@ -602,7 +655,6 @@ fn visible_device_name_still_launches_from_direct_query() {
     );
     let plan = state.launch_direct_query("lab-box", None).unwrap();
     let recents = state.storage.list_recents(10).unwrap();
-    std::env::remove_var(DRY_RUN_ENV);
     assert!(matches!(
         plan,
         LaunchPlan::Command { .. } | LaunchPlan::OpenUri { .. } | LaunchPlan::OpenFile { .. }
@@ -613,8 +665,8 @@ fn visible_device_name_still_launches_from_direct_query() {
 
 #[test]
 fn dry_run_rdp_direct_query_launches_rdp_not_a_url() {
-    let _guard = ENV_LOCK.lock().unwrap();
-    std::env::set_var(DRY_RUN_ENV, "1");
+    let _guard = lock_env();
+    let _dry_run = DryRunGuard::start();
     let (state, dir) = temp_state();
     let plan = state
         .launch_direct_query("rdp://alex@192.0.2.10:3389", None)
@@ -628,7 +680,6 @@ fn dry_run_rdp_direct_query_launches_rdp_not_a_url() {
         LaunchPlan::Command { .. } | LaunchPlan::OpenFile { .. }
     ));
     let recents = state.storage.list_recents(10).unwrap();
-    std::env::remove_var(DRY_RUN_ENV);
     assert_eq!(recents.len(), 1);
     assert_eq!(recents[0].protocol, Protocol::Rdp);
     assert_eq!(recents[0].label, "alex@192.0.2.10");

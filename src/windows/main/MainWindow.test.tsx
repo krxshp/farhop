@@ -183,6 +183,119 @@ describe("MainWindow", () => {
     expect(screen.getAllByText("192.0.2.10").length).toBeGreaterThan(0);
   });
 
+  it("reloads recents after a Quick Switcher or tray launch", async () => {
+    const { launchDevice, launchDirectQuery, launchRecent } =
+      await import("../../lib/ipc");
+    await upsertDevice(
+      extraDevice({
+        id: "dev-lab-jump",
+        display_name: "lab-jump",
+        nickname: "lab-jump",
+        default_protocol: "ssh",
+        ip_addresses: ["192.0.2.10"],
+        endpoints: [
+          {
+            id: "ep-lab-jump-ssh",
+            device_id: "dev-lab-jump",
+            protocol: "ssh",
+            host: "192.0.2.10",
+            port: 22,
+            username: "alex",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: "lab-jump",
+            source: "ssh_config",
+            source_key: "lab-jump",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await renderMainWindow();
+    fireEvent.click(screen.getByRole("button", { name: "Recents" }));
+    expect(await screen.findByTestId("recents-list")).toBeInTheDocument();
+    expect(screen.queryByText("lab-jump")).not.toBeInTheDocument();
+
+    await launchDevice("dev-lab-jump", "ssh");
+    expect(screen.queryByText("lab-jump")).not.toBeInTheDocument();
+
+    let snapshot = await getSnapshot();
+    dispatchMockAppEvent("farhop://devices-updated", snapshot.devices);
+    dispatchMockAppEvent("farhop://status-updated", snapshot.providers);
+    expect((await screen.findAllByText("lab-jump")).length).toBeGreaterThan(0);
+
+    await waitForDistinctRecentIds();
+    await launchDirectQuery("192.0.2.10", "ssh");
+    snapshot = await getSnapshot();
+    dispatchMockAppEvent("farhop://devices-updated", snapshot.devices);
+    dispatchMockAppEvent("farhop://status-updated", snapshot.providers);
+    await waitFor(() => {
+      expect(screen.getAllByText("192.0.2.10").length).toBeGreaterThan(0);
+    });
+
+    await waitForDistinctRecentIds();
+    await launchRecent(snapshot.recents[0]!.id);
+    snapshot = await getSnapshot();
+    dispatchMockAppEvent("farhop://devices-updated", snapshot.devices);
+    expect((await screen.findAllByText("lab-jump")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("192.0.2.10").length).toBeGreaterThan(0);
+  });
+
+  it("keeps hidden recents hidden after a launch refresh unless Show hidden machines is on", async () => {
+    const { launchDevice, launchDirectQuery } = await import("../../lib/ipc");
+    await upsertDevice(
+      extraDevice({
+        id: "dev-lab-jump",
+        display_name: "lab-jump",
+        nickname: "lab-jump",
+        hidden: true,
+        default_protocol: "ssh",
+        ip_addresses: ["192.0.2.10"],
+        endpoints: [
+          {
+            id: "ep-lab-jump-ssh",
+            device_id: "dev-lab-jump",
+            protocol: "ssh",
+            host: "192.0.2.10",
+            port: 22,
+            username: "alex",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: "lab-jump",
+            source: "ssh_config",
+            source_key: "lab-jump",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await renderMainWindow();
+    fireEvent.click(screen.getByRole("button", { name: "Recents" }));
+    expect(await screen.findByTestId("recents-list")).toBeInTheDocument();
+
+    await launchDevice("dev-lab-jump", "ssh");
+    await waitForDistinctRecentIds();
+    await launchDirectQuery("192.0.2.10", "ssh");
+    const snapshot = await getSnapshot();
+    dispatchMockAppEvent("farhop://devices-updated", snapshot.devices);
+    dispatchMockAppEvent("farhop://status-updated", snapshot.providers);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("192.0.2.10").length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByText("lab-jump")).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Show hidden machines" }),
+    );
+    expect((await screen.findAllByText("lab-jump")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("192.0.2.10").length).toBeGreaterThan(0);
+  });
+
   it("shows recents with launch, save, remove, and clear actions", async () => {
     await renderMainWindow();
     fireEvent.click(screen.getByRole("button", { name: "Recents" }));
