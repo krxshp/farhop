@@ -5,6 +5,7 @@ mod hotkey;
 pub mod smoke;
 pub mod state;
 pub mod tray;
+pub mod updater;
 mod windows;
 
 use std::time::Duration;
@@ -22,6 +23,7 @@ pub fn run() {
             None,
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::ping,
             commands::get_snapshot,
@@ -49,7 +51,9 @@ pub fn run() {
             commands::export_backup_json,
             commands::import_backup_json,
             commands::hide_quick_switcher,
-            commands::show_main_window
+            commands::show_main_window,
+            commands::check_for_updates,
+            commands::install_update
         ])
         .setup(|app| {
             let default_dir = app.path().app_data_dir().ok();
@@ -83,6 +87,19 @@ pub fn run() {
                     });
                 }
                 let _ = managed;
+            }
+
+            if settings.auto_update_enabled && !smoke::smoke_test_enabled() {
+                let update_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Some(state) = update_handle.try_state::<AppState>() {
+                        let enabled = state
+                            .settings()
+                            .map(|item| item.auto_update_enabled)
+                            .unwrap_or(false);
+                        let _ = updater::check_for_updates(&update_handle, enabled, false).await;
+                    }
+                });
             }
 
             if !smoke::smoke_test_enabled() {

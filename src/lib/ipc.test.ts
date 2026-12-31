@@ -10,6 +10,9 @@ import {
   saveSettings,
   setTailscaleApiToken,
   hasTailscaleApiToken,
+  checkForUpdates,
+  installUpdate,
+  setMockUpdateCheckResult,
 } from "./ipc";
 
 afterEach(() => {
@@ -57,6 +60,34 @@ describe("mock backend", () => {
     const settings = await getSnapshot().then((item) => item.settings);
     const saved = await saveSettings({ ...settings, theme: "dark" });
     expect(saved.theme).toBe("dark");
+  });
+
+  it("returns deterministic update results outside Tauri", async () => {
+    await expect(checkForUpdates(true)).resolves.toMatchObject({
+      status: "up_to_date",
+      current_version: "0.1.0",
+    });
+
+    const settings = await getSnapshot().then((item) => item.settings);
+    await saveSettings({ ...settings, auto_update_enabled: false });
+    await expect(checkForUpdates(false)).resolves.toMatchObject({
+      status: "disabled",
+    });
+    await expect(checkForUpdates(true)).resolves.toMatchObject({
+      status: "up_to_date",
+    });
+
+    setMockUpdateCheckResult({
+      status: "available",
+      current_version: "0.1.0",
+      available_version: "0.2.0",
+      notes: "Demo notes",
+      message: "Farhop 0.2.0 is available.",
+    });
+    await expect(installUpdate()).resolves.toMatchObject({
+      status: "available",
+      available_version: "0.2.0",
+    });
   });
 });
 

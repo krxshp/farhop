@@ -10,6 +10,7 @@ import type {
   PortProbeResult,
   Protocol,
   RecentLaunch,
+  UpdateCheckResult,
 } from "./types";
 
 export type { PingResponse } from "./types";
@@ -160,6 +161,15 @@ type MockStore = {
   settings: AppSettings;
   tokenSet: boolean;
   hotkeyError: string | null;
+  updateCheck: UpdateCheckResult;
+};
+
+const MOCK_UPDATE_UP_TO_DATE: UpdateCheckResult = {
+  status: "up_to_date",
+  current_version: "0.1.0",
+  available_version: null,
+  notes: null,
+  message: "Farhop 0.1.0 is up to date.",
 };
 
 function createMockStore(): MockStore {
@@ -187,6 +197,7 @@ function createMockStore(): MockStore {
     },
     tokenSet: false,
     hotkeyError: null,
+    updateCheck: { ...MOCK_UPDATE_UP_TO_DATE },
   };
 }
 
@@ -198,6 +209,10 @@ export function resetMockBackend(): void {
 
 export function setMockHotkeyError(error: string | null): void {
   mockStore.hotkeyError = error;
+}
+
+export function setMockUpdateCheckResult(result: UpdateCheckResult): void {
+  mockStore.updateCheck = result;
 }
 
 function isTauriRuntime(): boolean {
@@ -625,4 +640,35 @@ export async function showMainWindow(section?: string | null): Promise<void> {
     return;
   }
   await invokeCommand("show_main_window", { section: section ?? null });
+}
+
+export async function checkForUpdates(
+  manual = true,
+): Promise<UpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    if (!manual && !mockStore.settings.auto_update_enabled) {
+      return {
+        status: "disabled",
+        current_version: "0.1.0",
+        available_version: null,
+        notes: null,
+        message: "Automatic update checks are disabled.",
+      };
+    }
+    return mockStore.updateCheck;
+  }
+  return invokeCommand<UpdateCheckResult>("check_for_updates", { manual });
+}
+
+export async function installUpdate(): Promise<UpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    if (mockStore.updateCheck.status !== "available") {
+      return mockStore.updateCheck;
+    }
+    return {
+      ...mockStore.updateCheck,
+      message: `Farhop ${mockStore.updateCheck.available_version ?? "update"} was installed. Restart Farhop to finish updating.`,
+    };
+  }
+  return invokeCommand<UpdateCheckResult>("install_update");
 }
