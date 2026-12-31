@@ -470,17 +470,16 @@ fn ssh_alias_launch_keeps_alias_unless_a_different_host_is_chosen() {
     assert!(!plan_mentions_host(&host_plan, "lab-jump"));
 
     let recents = state.storage.list_recents(10).unwrap();
-    assert_eq!(recents.len(), 3);
+    // Recents collapse by protocol and target key, so the two alias launches
+    // leave one lab-jump row and the IP override leaves 192.0.2.10.
+    assert_eq!(recents.len(), 2);
+    assert_eq!(recents[0].target_key, "ssh:192.0.2.10");
+    assert!(recents
+        .iter()
+        .any(|recent| recent.target_key == "ssh:lab-jump"));
     assert!(recents
         .iter()
         .any(|recent| recent.target_key == "ssh:192.0.2.10"));
-    assert_eq!(
-        recents
-            .iter()
-            .filter(|recent| recent.target_key == "ssh:lab-jump")
-            .count(),
-        2
-    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
