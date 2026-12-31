@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for the main and quick-switcher windows.",
+  "windows": ["main", "quick-switcher"],
+  "permissions": ["core:default"]
+}

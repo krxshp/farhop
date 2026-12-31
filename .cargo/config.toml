@@ -1,0 +1,8 @@
+# Windows GNU hosts can fail to execute unsigned dependency build scripts
+# when full debuginfo is enabled. Keep local checks runnable without
+# changing release builds.
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0
