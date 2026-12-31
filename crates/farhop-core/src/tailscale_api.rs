@@ -361,6 +361,7 @@ fn map_device(device: ApiDevice, show_mobile_peers: bool) -> Option<DiscoveryRec
         services: Vec::new(),
         ports: Vec::new(),
         tags,
+        username: None,
     })
 }
 

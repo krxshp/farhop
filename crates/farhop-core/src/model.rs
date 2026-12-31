@@ -133,6 +133,9 @@ pub struct DiscoveryRecord {
     pub services: Vec<String>,
     pub ports: Vec<u16>,
     pub tags: Vec<String>,
+    /// SSH or RDP username from the source config or profile. Never a password.
+    #[serde(default)]
+    pub username: Option<String>,
 }
 
 /// Health and enablement of a discovery provider.

@@ -287,6 +287,7 @@ fn peer_to_record(
         services,
         ports,
         tags,
+        username: None,
     })
 }
 

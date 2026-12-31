@@ -42,8 +42,8 @@ pub(crate) fn replace_discovery_cache(
         conn.execute(
             "INSERT INTO discovery_cache (
                 source, source_key, device_id, hostname, dns_name, ips_json, os_hint,
-                online, last_seen_at, services_json, ports_json, tags_json
-            ) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                online, last_seen_at, services_json, ports_json, tags_json, username
+            ) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 source_to_str(record.source),
                 record.source_key,
@@ -56,6 +56,7 @@ pub(crate) fn replace_discovery_cache(
                 serde_json::to_string(&record.services)?,
                 serde_json::to_string(&record.ports)?,
                 serde_json::to_string(&record.tags)?,
+                record.username.as_deref(),
             ],
         )?;
     }
@@ -70,7 +71,7 @@ pub(crate) fn list_discovery_cache(
     if let Some(source) = source {
         let mut stmt = conn.prepare(
             "SELECT source, source_key, hostname, dns_name, ips_json, os_hint, online,
-                    last_seen_at, services_json, ports_json, tags_json
+                    last_seen_at, services_json, ports_json, tags_json, username
              FROM discovery_cache
              WHERE source = ?1
              ORDER BY source ASC, source_key ASC",
@@ -82,7 +83,7 @@ pub(crate) fn list_discovery_cache(
     } else {
         let mut stmt = conn.prepare(
             "SELECT source, source_key, hostname, dns_name, ips_json, os_hint, online,
-                    last_seen_at, services_json, ports_json, tags_json
+                    last_seen_at, services_json, ports_json, tags_json, username
              FROM discovery_cache
              ORDER BY source ASC, source_key ASC",
         )?;
@@ -106,6 +107,7 @@ type DiscoveryRow = (
     String,
     String,
     String,
+    Option<String>,
 );
 
 fn map_discovery_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DiscoveryRow> {
@@ -121,6 +123,7 @@ fn map_discovery_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DiscoveryRow> 
         row.get(8)?,
         row.get(9)?,
         row.get(10)?,
+        row.get(11)?,
     ))
 }
 
@@ -137,6 +140,7 @@ fn decode_discovery_row(row: DiscoveryRow) -> Result<DiscoveryRecord, StorageErr
         services_json,
         ports_json,
         tags_json,
+        username,
     ) = row;
     Ok(DiscoveryRecord {
         source: source_from_str(&source)?,
@@ -153,5 +157,6 @@ fn decode_discovery_row(row: DiscoveryRow) -> Result<DiscoveryRecord, StorageErr
         services: serde_json::from_str(&services_json)?,
         ports: serde_json::from_str(&ports_json)?,
         tags: serde_json::from_str(&tags_json)?,
+        username,
     })
 }
