@@ -3,6 +3,7 @@ import { dispatchMockAppEvent, subscribeAppEvents } from "./events";
 import {
   getSnapshot,
   launchDevice,
+  launchDirectQuery,
   launchRecent,
   listDevices,
   MOCK_PING,
@@ -14,7 +15,9 @@ import {
   checkForUpdates,
   installUpdate,
   setMockUpdateCheckResult,
+  upsertDevice,
 } from "./ipc";
+import type { Device } from "./types";
 
 afterEach(() => {
   resetMockBackend();
@@ -47,6 +50,63 @@ describe("mock backend", () => {
     expect(plan.kind).toBe("command");
     const after = await getSnapshot();
     expect(after.recents[0]?.device_id).toBe("dev-workstation");
+  });
+
+  it("does not launch a hidden machine from an exact name query", async () => {
+    const hidden: Device = {
+      id: "dev-hidden-peer",
+      nickname: "hidden-peer",
+      display_name: "hidden-peer",
+      os_hint: "linux",
+      default_protocol: "ssh",
+      pinned: false,
+      hidden: true,
+      mac_address: null,
+      wol_broadcast: null,
+      notes: null,
+      endpoints: [
+        {
+          id: "dev-hidden-peer-ssh",
+          device_id: "dev-hidden-peer",
+          protocol: "ssh",
+          host: "192.0.2.10",
+          port: 22,
+          username: "demo",
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: "hidden-peer-ssh",
+          source: "manual",
+          source_key: null,
+          is_primary: true,
+        },
+      ],
+      tags: ["lab"],
+      online_status: "unknown",
+      ip_addresses: ["192.0.2.10"],
+      created_at: 1,
+      updated_at: 1,
+    };
+    await upsertDevice(hidden);
+    await expect(launchDirectQuery("hidden-peer", "ssh")).rejects.toThrow(
+      "That query is not a known device or connection target.",
+    );
+    const snapshot = await getSnapshot();
+    expect(snapshot.recents.map((item) => item.device_id)).toEqual([
+      "dev-workstation",
+    ]);
+    expect(snapshot.recents[0]?.label).toBe("workstation");
+
+    await launchDirectQuery("192.0.2.10", "ssh");
+    const afterAddress = await getSnapshot();
+    expect(afterAddress.recents[0]?.device_id).toBeNull();
+    expect(afterAddress.recents[0]?.label).toBe("192.0.2.10");
+
+    await launchDirectQuery("ssh://alex@192.0.2.10");
+    const afterUrl = await getSnapshot();
+    expect(afterUrl.recents[0]?.device_id).toBeNull();
+    expect(afterUrl.recents[0]?.label).toBe("ssh://alex@192.0.2.10");
   });
 
   it("relaunches a recorded recent by id", async () => {
