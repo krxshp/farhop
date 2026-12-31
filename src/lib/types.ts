@@ -162,3 +162,14 @@ export type AppEventMap = {
   "farhop://navigate": string;
   "farhop://quick-switcher-opened": null;
 };
+
+export type UpdateCheckStatus =
+  "up_to_date" | "available" | "disabled" | "unconfigured" | "error";
+
+export type UpdateCheckResult = {
+  status: UpdateCheckStatus;
+  current_version: string;
+  available_version: string | null;
+  notes: string | null;
+  message: string;
+};

@@ -45,8 +45,9 @@ Farhop is designed around these limits:
    `vbscript:`, and `file:`.
 6. **Zero telemetry.** Farhop has no analytics, tracking, accounts, or
    automatic cloud sync. Network use is limited to enabled discovery,
-   optional Tailscale API calls, opt-in local reachability checks, and
-   Wake-on-LAN packets you trigger.
+   optional Tailscale API calls, opt-in local reachability checks,
+   Wake-on-LAN packets you trigger, and user-controlled update checks
+   against GitHub Releases.
 
 ## What Farhop does send on the network
 
@@ -59,6 +60,8 @@ When the matching feature is enabled, Farhop may:
 - Probe common remote ports only after you opt in, and only on hosts
   already discovered
 - Send a Wake-on-LAN magic packet when you request it
+- Check GitHub Releases for a signed update when automatic checks are
+  enabled or when you choose Check for Updates
 
 Farhop does not run unsolicited subnet-wide port scans.
 

@@ -143,6 +143,14 @@ fn build_native_menu<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Result
         .map_err(|err| err.to_string())?;
     let settings_item = MenuItem::with_id(app, "settings", "Settings...", true, None::<&str>)
         .map_err(|err| err.to_string())?;
+    let updates_item = MenuItem::with_id(
+        app,
+        "check-for-updates",
+        "Check for Updates...",
+        true,
+        None::<&str>,
+    )
+    .map_err(|err| err.to_string())?;
     let quit = MenuItem::with_id(app, "quit", "Quit Farhop", true, None::<&str>)
         .map_err(|err| err.to_string())?;
 
@@ -202,6 +210,7 @@ fn build_native_menu<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Result
         &refresh,
         &open_app,
         &settings_item,
+        &updates_item,
         &quit,
     ]);
 
@@ -227,6 +236,9 @@ fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
             let _ = windows::show_main_window(app, None);
         }
         "settings" => {
+            let _ = windows::show_main_window(app, Some("settings"));
+        }
+        "check-for-updates" => {
             let _ = windows::show_main_window(app, Some("settings"));
         }
         "quit" => {

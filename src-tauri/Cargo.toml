@@ -17,10 +17,12 @@ tauri-build = { workspace = true }
 
 [dependencies]
 farhop-core = { path = "../crates/farhop-core" }
+semver = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { workspace = true, features = ["tray-icon", "image-png"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-updater = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 uuid = { version = "1", features = ["v4"] }
