@@ -20,8 +20,26 @@ Put new or updated tests in a pull request against `dev`. Do not merge `main` in
 this split, because that would delete the tests. Cherry-pick product
 commits onto `dev` instead.
 
-Delete a pull-request branch after it merges. GitHub is set to do that
-automatically.
+### Promoting `beta` to `main`
+
+`main` is the clean product branch that people download. Never merge
+`beta` directly into `main`, because that would bring the test suite
+with it.
+
+1. Create a release branch from `origin/main`, for example
+   `release/promote-beta`.
+2. Merge `origin/beta` into that release branch without committing.
+3. Remove the test suite from the release branch: test directories,
+   frontend and end-to-end tests, inline Rust `#[cfg(test)]` modules,
+   and the test-only configuration. Resolve conflicts on deleted test
+   files by deleting them.
+4. Check `git diff --name-only origin/main` and confirm no test files
+   remain. Leave `dev` and `beta` with the full test suite.
+5. Open a pull request from the release branch into `main`. Merge it
+   locally after the required checks pass.
+
+Delete merged feature and release branches by hand. Never delete
+`main`, `beta`, or `dev`.
 
 ## Prerequisites
 
