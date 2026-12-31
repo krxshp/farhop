@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::smoke::{smoke_test_enabled, SMOKE_TEST_ENV};
 use crate::state::{resolve_data_dir, AppState, DATA_DIR_ENV, DRY_RUN_ENV};
-use crate::tray::build_tray_menu_model;
+use crate::tray::{build_tray_menu_model, tray_recent_can_launch};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
@@ -531,6 +531,102 @@ fn tray_menu_model_lists_hotkey_pinned_and_recent() {
     assert_eq!(model.pinned[0].label, "workstation");
     assert_eq!(model.recents[0].label, "mac-studio");
     assert!(model.refresh_label.starts_with("Refresh Discovery"));
+}
+
+#[test]
+fn tray_menu_skips_hidden_machine_recents_and_keeps_direct_recents() {
+    let mut hidden = sample_device("dev-hidden-peer", "hidden-peer", "192.0.2.10", true);
+    hidden.hidden = true;
+    let devices = vec![
+        hidden,
+        sample_device("dev-workstation", "workstation", "100.64.0.10", false),
+    ];
+    let recents = vec![
+        RecentLaunch {
+            id: "recent-hidden-1".to_string(),
+            device_id: Some("dev-hidden-peer".to_string()),
+            label: "hidden-peer".to_string(),
+            protocol: Protocol::Ssh,
+            target_key: "ssh:192.0.2.10".to_string(),
+            payload_json: "{}".to_string(),
+            launched_at: 6,
+        },
+        RecentLaunch {
+            id: "recent-hidden-2".to_string(),
+            device_id: Some("dev-hidden-peer".to_string()),
+            label: "hidden-peer".to_string(),
+            protocol: Protocol::Ssh,
+            target_key: "ssh:192.0.2.10".to_string(),
+            payload_json: "{}".to_string(),
+            launched_at: 5,
+        },
+        RecentLaunch {
+            id: "recent-hidden-3".to_string(),
+            device_id: Some("dev-hidden-peer".to_string()),
+            label: "hidden-peer".to_string(),
+            protocol: Protocol::Ssh,
+            target_key: "ssh:192.0.2.10".to_string(),
+            payload_json: "{}".to_string(),
+            launched_at: 4,
+        },
+        RecentLaunch {
+            id: "recent-hidden-4".to_string(),
+            device_id: Some("dev-hidden-peer".to_string()),
+            label: "hidden-peer".to_string(),
+            protocol: Protocol::Ssh,
+            target_key: "ssh:192.0.2.10".to_string(),
+            payload_json: "{}".to_string(),
+            launched_at: 3,
+        },
+        RecentLaunch {
+            id: "recent-hidden-5".to_string(),
+            device_id: Some("dev-hidden-peer".to_string()),
+            label: "hidden-peer".to_string(),
+            protocol: Protocol::Ssh,
+            target_key: "ssh:192.0.2.10".to_string(),
+            payload_json: "{}".to_string(),
+            launched_at: 2,
+        },
+        RecentLaunch {
+            id: "recent-direct".to_string(),
+            device_id: None,
+            label: "192.0.2.10".to_string(),
+            protocol: Protocol::Ssh,
+            target_key: "ssh:192.0.2.10".to_string(),
+            payload_json: "{}".to_string(),
+            launched_at: 1,
+        },
+        RecentLaunch {
+            id: "recent-workstation".to_string(),
+            device_id: Some("dev-workstation".to_string()),
+            label: "workstation".to_string(),
+            protocol: Protocol::Rdp,
+            target_key: "rdp:100.64.0.10".to_string(),
+            payload_json: "{}".to_string(),
+            launched_at: 0,
+        },
+    ];
+    let model = build_tray_menu_model("Alt+Space", &devices, &recents);
+    assert!(model.pinned.is_empty());
+    assert_eq!(
+        model
+            .recents
+            .iter()
+            .map(|item| item.label.as_str())
+            .collect::<Vec<_>>(),
+        vec!["192.0.2.10", "workstation"]
+    );
+    assert!(!tray_recent_can_launch(
+        "recent-hidden-1",
+        &devices,
+        &recents
+    ));
+    assert!(tray_recent_can_launch("recent-direct", &devices, &recents));
+    assert!(tray_recent_can_launch(
+        "recent-workstation",
+        &devices,
+        &recents
+    ));
 }
 
 fn wol_wait_device(id: &str, host: &str, port: u16) -> Device {
