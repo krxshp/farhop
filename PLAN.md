@@ -377,40 +377,39 @@ Every PR must pass:
 Work is divided into small, reviewable GitHub issues (one issue, one branch, one PR).
 
 ### Milestone 0: Planning and Architecture
-- Define full architecture, UX, testing, packaging, and launch plan in `PLAN.md`.
-- Create repository labels, milestones, and backlog issues.
+- [#1](https://github.com/krxshp/farhop/issues/1): Write `PLAN.md` and break Farhop into milestone issues.
 
 ### Milestone 1: M1 - Foundation and Core Engine
-- Scaffold Tauri v2 + React/TypeScript + Rust workspace (`farhop-core` + `src-tauri` + `src`).
-- Set up GitHub Actions headless CI across macOS, Windows, and Linux.
-- Port protocol validators, URI builders, and direct-query parser into `farhop-core`.
-- Implement SQLite schema, migrations, device/endpoint/tag/recents storage, and JSON export/import.
-- Implement OS protocol launchers (`LaunchPlan` + macOS/Windows/Linux adapters) and atomic `rdp-cache/`.
-- Implement read-only `~/.ssh/config` parser and `.rdp`/`.rdpw` folder scanner.
+- [#2](https://github.com/krxshp/farhop/issues/2): Scaffold Tauri v2, Rust workspace (`farhop-core`), and React/Vite/Tailwind frontend.
+- [#3](https://github.com/krxshp/farhop/issues/3): Set up GitHub Actions headless CI for Rust, frontend, and multi-OS builds.
+- [#4](https://github.com/krxshp/farhop/issues/4): Implement protocol validators, URI builders, `.rdp` codec, and direct-query parser in `farhop-core`.
+- [#5](https://github.com/krxshp/farhop/issues/5): Implement SQLite schema, migrations, device/endpoint/tag/recents storage, and JSON backup.
+- [#6](https://github.com/krxshp/farhop/issues/6): Implement OS protocol launchers (macOS, Windows, Linux) and atomic `rdp-cache`.
+- [#7](https://github.com/krxshp/farhop/issues/7): Implement read-only `~/.ssh/config` parser and `.rdp`/`.rdpw` folder scanner.
 
 ### Milestone 2: M2 - Auto-Discovery and Status
-- Implement Tailscale local CLI discovery (`tailscale status --json`) and OS-to-protocol default mapping.
-- Implement optional Tailscale API discovery with OS credential store (`keyring`) secret handling.
-- Implement local network mDNS/Bonjour discovery (`mdns-sd`).
-- Implement cross-source device reconciler (deduplication, multi-address merging, unlink/split).
-- Implement online status checks, opt-in LAN port probing, and Wake-on-LAN magic packets.
+- [#8](https://github.com/krxshp/farhop/issues/8): Implement Tailscale local CLI discovery (`tailscale status --json`) and OS-to-protocol mapping.
+- [#9](https://github.com/krxshp/farhop/issues/9): Implement optional Tailscale API discovery with OS credential store (`keyring`).
+- [#10](https://github.com/krxshp/farhop/issues/10): Implement local network mDNS/Bonjour discovery for SSH, VNC, RDP, SMB, and Avahi.
+- [#11](https://github.com/krxshp/farhop/issues/11): Implement cross-source device reconciler for deduplication and multi-address merging.
+- [#12](https://github.com/krxshp/farhop/issues/12): Implement online status checks, opt-in LAN port probing, and Wake-on-LAN.
 
 ### Milestone 3: M3 - Desktop UI, Quick Switcher, and Tray
-- Wire system tray / menu bar presence, dynamic tray menu, and global hotkey Quick Switcher window.
-- Build Quick Switcher search, fuzzy ranking, keyboard navigation, direct-connect bar, and inline Action Palette.
-- Build Main Window (sidebar sources/tags, device list, right inspector drawer, multi-protocol controls).
-- Build Add/Edit Device form, protocol overrides, Wake-on-LAN, and Copy SSH Command actions.
-- Build Settings view (preferred apps, discovery toggles, `.rdp` folders, hotkey, theme, Tailscale API key) and first-run onboarding.
+- [#13](https://github.com/krxshp/farhop/issues/13): Implement system tray / menu bar presence, dynamic tray menu, and global hotkey Quick Switcher window.
+- [#14](https://github.com/krxshp/farhop/issues/14): Build Quick Switcher search, fuzzy ranking, keyboard navigation, direct-connect bar, and Action Palette.
+- [#15](https://github.com/krxshp/farhop/issues/15): Build Main Window layout (sidebar sources/tags, device list, inspector drawer, multi-protocol actions).
+- [#16](https://github.com/krxshp/farhop/issues/16): Build Add/Edit Device form, protocol overrides, Wake-on-LAN, and Copy SSH Command UI.
+- [#17](https://github.com/krxshp/farhop/issues/17): Build Settings view (preferred apps, discovery, `.rdp` folders, hotkey, theme, Tailscale API) and first-run onboarding.
 
 ### Milestone 4: M4 - Packaging, Signing, Updates, and Verification
-- Add headless Playwright E2E suite and Windows GUI smoke tests (`KRISH-NODE` / `KRISH-PC`).
-- Configure macOS DMG, Windows NSIS/MSI, and Linux AppImage/deb bundling, icons, and release workflow.
-- Configure macOS signing/notarization, Windows Authenticode signing, and signed `tauri-plugin-updater` auto-updates.
-- Complete user documentation (`README.md`, `SECURITY.md`, `CONTRIBUTING.md`, troubleshooting guide) and `v0.1.0` release notes.
+- [#18](https://github.com/krxshp/farhop/issues/18): Add headless Playwright UI E2E tests and Windows desktop GUI smoke test suite.
+- [#19](https://github.com/krxshp/farhop/issues/19): Configure macOS DMG, Windows NSIS/MSI, and Linux AppImage/deb bundling, icons, and release workflow.
+- [#20](https://github.com/krxshp/farhop/issues/20): Configure macOS signing/notarization, Windows Authenticode signing, and signed auto-updates.
+- [#21](https://github.com/krxshp/farhop/issues/21): Write user documentation, troubleshooting guide, `SECURITY.md`, `CONTRIBUTING.md`, and `v0.1.0` release notes.
 
 ### Milestone 5: M5 - Public Launch and Distribution (Approval Required)
-- Publish Homebrew Cask tap and Winget / Scoop manifests for `v0.1.0`.
-- Prepare demo GIFs, synthetic screenshots, and community launch posts for Krish's review before publishing.
+- [#22](https://github.com/krxshp/farhop/issues/22): Prepare Homebrew Cask tap and Winget / Scoop manifests for `v0.1.0`.
+- [#23](https://github.com/krxshp/farhop/issues/23): Prepare `v0.1.0` launch assets (synthetic demo GIF/screenshots and community post drafts) for approval.
 
 ### Future Scope (Post-v1, Do Not Build Yet)
 - Extensions integrating with Farhop's local inventory/launcher: Raycast, Alfred, PowerToys Run, and Stream Deck.
