@@ -262,6 +262,41 @@ export function recentLaunchMap(recents: RecentLaunch[]): Map<string, number> {
   return map;
 }
 
+function deviceExactNames(device: Device): string[] {
+  const names = [device.id, device.display_name];
+  if (device.nickname?.trim()) {
+    names.push(device.nickname);
+  }
+  return names;
+}
+
+export function queryMatchesHiddenDeviceName(
+  devices: Device[],
+  query: string,
+): boolean {
+  const needle = normalize(query);
+  if (!needle) {
+    return false;
+  }
+  return devices.some(
+    (device) =>
+      device.hidden &&
+      deviceExactNames(device).some((name) => normalize(name) === needle),
+  );
+}
+
+export function queryIsDirectAddressOrUrl(query: string): boolean {
+  const preview = parseDirectConnectPreview(query);
+  if (!preview) {
+    return false;
+  }
+  if (preview.kind !== "host") {
+    return true;
+  }
+  const host = preview.host?.trim() ?? "";
+  return isValidIpv4(host) || isValidIpv6(host);
+}
+
 export function rankDevices(
   devices: Device[],
   query: string,

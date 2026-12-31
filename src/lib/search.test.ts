@@ -5,6 +5,8 @@ import {
   matchQuality,
   parseDirectConnectPreview,
   protocolLabel,
+  queryIsDirectAddressOrUrl,
+  queryMatchesHiddenDeviceName,
   rankDevices,
   sourceLabel,
   statusDotTone,
@@ -240,6 +242,21 @@ describe("rankDevices", () => {
       "visible",
     ]);
   });
+
+  it("skips a hidden machine on an exact hidden-peer query", () => {
+    const devices = [
+      makeDevice("visible", { nickname: "workstation" }),
+      makeDevice("dev-hidden-peer", {
+        nickname: "hidden-peer",
+        display_name: "hidden-peer",
+        hidden: true,
+        ip_addresses: ["192.0.2.10"],
+      }),
+    ];
+    expect(rankDevices(devices, "hidden-peer")).toEqual([]);
+    expect(queryMatchesHiddenDeviceName(devices, "hidden-peer")).toBe(true);
+    expect(queryIsDirectAddressOrUrl("hidden-peer")).toBe(false);
+  });
 });
 
 describe("parseDirectConnectPreview", () => {
@@ -342,6 +359,20 @@ describe("parseDirectConnectPreview", () => {
         needsProtocolPick: true,
       }),
     );
+    expect(parseDirectConnectPreview("hidden-peer")).toEqual(
+      expect.objectContaining({
+        kind: "host",
+        host: "hidden-peer",
+        needsProtocolPick: true,
+      }),
+    );
+  });
+
+  it("treats IPs and URLs as direct-connect targets, not hidden names", () => {
+    expect(queryIsDirectAddressOrUrl("192.0.2.10")).toBe(true);
+    expect(queryIsDirectAddressOrUrl("ssh://alex@192.0.2.10")).toBe(true);
+    expect(queryIsDirectAddressOrUrl("rdp://192.0.2.10")).toBe(true);
+    expect(queryIsDirectAddressOrUrl("hidden-peer")).toBe(false);
   });
 
   it("blocks unsafe URL schemes and control characters", () => {

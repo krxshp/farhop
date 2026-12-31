@@ -15,7 +15,7 @@ use farhop_core::model::{
     ProviderStatus, RecentLaunch,
 };
 use farhop_core::protocols::{
-    build_ssh_command, detect_direct_query, normalize_protocol, protocol_label,
+    build_ssh_command, detect_direct_query, normalize_protocol, protocol_label, split_host_and_port,
 };
 use farhop_core::recents::{recent_direct_query, recent_payload_json, recent_recorded_destination};
 use farhop_core::reconciler::{
@@ -410,6 +410,9 @@ impl AppState {
         if let Some(device) = self.match_device_query(trimmed) {
             return self.launch_device(&device.id, protocol_override, None);
         }
+        if self.match_hidden_device_query(trimmed) && !query_is_direct_address_or_url(trimmed) {
+            return Err("That query is not a known device or connection target.".to_string());
+        }
         let protocol = parse_protocol_override(protocol_override)?;
         let connection = detect_direct_query(trimmed, protocol)
             .ok_or_else(|| "That query is not a known device or connection target.".to_string())?;
@@ -500,15 +503,15 @@ impl AppState {
     }
 
     fn match_device_query(&self, query: &str) -> Option<Device> {
-        let needle = query.to_ascii_lowercase();
-        self.cached_devices().into_iter().find(|device| {
-            device.id.eq_ignore_ascii_case(query)
-                || device
-                    .nickname
-                    .as_deref()
-                    .is_some_and(|nickname| nickname.eq_ignore_ascii_case(query))
-                || device.display_name.to_ascii_lowercase() == needle
-        })
+        self.cached_devices()
+            .into_iter()
+            .find(|device| !device.hidden && device_matches_query(device, query))
+    }
+
+    fn match_hidden_device_query(&self, query: &str) -> bool {
+        self.cached_devices()
+            .into_iter()
+            .any(|device| device.hidden && device_matches_query(&device, query))
     }
 
     /// Builds a copyable SSH command for a device, if possible.
@@ -1079,6 +1082,25 @@ fn disabled_provider(source: DeviceSource, label: &str) -> ProviderStatus {
         message: Some(format!("{label} discovery is turned off.")),
         last_refreshed_at: Some(now_ms()),
     }
+}
+
+fn device_matches_query(device: &Device, query: &str) -> bool {
+    let needle = query.to_ascii_lowercase();
+    device.id.eq_ignore_ascii_case(query)
+        || device
+            .nickname
+            .as_deref()
+            .is_some_and(|nickname| nickname.eq_ignore_ascii_case(query))
+        || device.display_name.to_ascii_lowercase() == needle
+}
+
+fn query_is_direct_address_or_url(query: &str) -> bool {
+    if detect_direct_query(query, None).is_some() {
+        return true;
+    }
+    split_host_and_port(query)
+        .map(|(host, _)| host.parse::<std::net::IpAddr>().is_ok())
+        .unwrap_or(false)
 }
 
 fn load_split_rules(data_dir: &Path) -> Vec<SplitRule> {

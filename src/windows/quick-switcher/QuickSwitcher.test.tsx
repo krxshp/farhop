@@ -244,6 +244,70 @@ describe("QuickSwitcher", () => {
     });
   });
 
+  it("does not launch a hidden machine from an exact name query", async () => {
+    await upsertDevice({
+      id: "dev-hidden-peer",
+      nickname: "hidden-peer",
+      display_name: "hidden-peer",
+      os_hint: "linux",
+      default_protocol: "ssh",
+      pinned: false,
+      hidden: true,
+      mac_address: null,
+      wol_broadcast: null,
+      notes: null,
+      endpoints: [
+        {
+          id: "dev-hidden-peer-ssh",
+          device_id: "dev-hidden-peer",
+          protocol: "ssh",
+          host: "192.0.2.10",
+          port: 22,
+          username: "demo",
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: "hidden-peer-ssh",
+          source: "manual",
+          source_key: null,
+          is_primary: true,
+        },
+      ],
+      tags: ["lab"],
+      online_status: "unknown",
+      ip_addresses: ["192.0.2.10"],
+      created_at: 1,
+      updated_at: 1,
+    });
+    dispatchMockAppEvent("farhop://devices-updated", await listDevices());
+
+    const input = await renderSwitcher();
+    fireEvent.change(input, { target: { value: "hidden-peer" } });
+    expect(screen.queryByText("hidden-peer")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Connect to hidden-peer"),
+    ).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+    const afterName = await getSnapshot();
+    expect(afterName.recents.map((item) => item.device_id)).toEqual([
+      "dev-workstation",
+    ]);
+    expect(afterName.recents[0]?.label).toBe("workstation");
+
+    fireEvent.change(input, { target: { value: "192.0.2.10" } });
+    expect(
+      await screen.findByText("Connect to 192.0.2.10"),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.click(await screen.findByText("Connect via SSH"));
+    await waitFor(async () => {
+      const snapshot = await getSnapshot();
+      expect(snapshot.recents[0]?.device_id).toBeNull();
+      expect(snapshot.recents[0]?.label).toBe("192.0.2.10");
+    });
+  });
+
   it("asks for a protocol when the query is a bare host", async () => {
     const input = await renderSwitcher();
     fireEvent.change(input, { target: { value: "192.0.2.88" } });
