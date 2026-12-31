@@ -52,6 +52,7 @@ pub fn build_tray_menu_model(
         .collect();
     let recents = recents
         .iter()
+        .filter(|recent| !recent_is_from_hidden_device(recent, devices))
         .take(5)
         .map(|recent| TrayLaunchItem {
             id: format!("recent:{}", recent.id),
@@ -69,6 +70,27 @@ pub fn build_tray_menu_model(
         recents,
         refresh_label: format!("Refresh Discovery ({online} online)"),
     }
+}
+
+/// Returns true when a recent belongs to a hidden machine.
+pub fn recent_is_from_hidden_device(recent: &RecentLaunch, devices: &[Device]) -> bool {
+    recent.device_id.as_ref().is_some_and(|device_id| {
+        devices
+            .iter()
+            .any(|device| device.id == *device_id && device.hidden)
+    })
+}
+
+/// Returns true when a tray recent row may still be launched.
+pub fn tray_recent_can_launch(
+    recent_id: &str,
+    devices: &[Device],
+    recents: &[RecentLaunch],
+) -> bool {
+    recents
+        .iter()
+        .find(|recent| recent.id == recent_id)
+        .is_some_and(|recent| !recent_is_from_hidden_device(recent, devices))
 }
 
 fn device_label(device: &Device) -> String {
@@ -113,7 +135,7 @@ fn build_native_menu<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Result
     let devices = state.cached_devices();
     let recents = state
         .storage
-        .list_recents(10)
+        .list_recents(50)
         .map_err(|err| err.to_string())?;
     let model = build_tray_menu_model(&settings.global_hotkey, &devices, &recents);
 
@@ -259,7 +281,8 @@ fn launch_recent_from_tray<R: Runtime>(app: &AppHandle<R>, recent_id: &str) {
         return;
     };
     let recents = state.storage.list_recents(50).unwrap_or_default();
-    if recents.iter().any(|item| item.id == recent_id) {
+    let devices = state.cached_devices();
+    if tray_recent_can_launch(recent_id, &devices, &recents) {
         let _ = state.launch_recent(recent_id);
         let _ = windows::hide_quick_switcher(app);
         let _ = rebuild_tray_menu(app, &state);

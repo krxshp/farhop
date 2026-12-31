@@ -93,6 +93,22 @@ export function visibleDevices(
   return devices.filter((device) => !device.hidden);
 }
 
+export function visibleRecents(
+  recents: RecentLaunch[],
+  devices: Device[],
+  showHidden: boolean,
+): RecentLaunch[] {
+  if (showHidden) {
+    return recents;
+  }
+  const hiddenIds = new Set(
+    devices.filter((device) => device.hidden).map((device) => device.id),
+  );
+  return recents.filter(
+    (recent) => !recent.device_id || !hiddenIds.has(recent.device_id),
+  );
+}
+
 export function countOnline(devices: Device[]): {
   online: number;
   total: number;
