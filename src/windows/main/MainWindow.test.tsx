@@ -136,6 +136,48 @@ describe("MainWindow", () => {
     });
   });
 
+  it("relaunches a discovered recent through the recorded target", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "discovered:tailscale:node-lab",
+        display_name: "lab-node",
+        nickname: "lab-node",
+        default_protocol: "ssh",
+        ip_addresses: ["100.64.0.10", "192.0.2.10"],
+        endpoints: [
+          {
+            id: "ep-lab-node-ssh",
+            device_id: "discovered:tailscale:node-lab",
+            protocol: "ssh",
+            host: "100.64.0.10",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "tailscale",
+            source_key: "node-lab",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    const { launchDevice, launchRecent } = await import("../../lib/ipc");
+    await launchDevice("discovered:tailscale:node-lab", "ssh", "192.0.2.10");
+    const launched = await getSnapshot();
+    expect(launched.recents[0]?.device_id).toBe(
+      "discovered:tailscale:node-lab",
+    );
+    expect(launched.recents[0]?.target_key).toBe("ssh:192.0.2.10");
+    await launchRecent(launched.recents[0]!.id);
+    await renderMainWindow();
+    fireEvent.click(screen.getByRole("button", { name: "Recents" }));
+    expect(await screen.findByTestId("recents-list")).toBeInTheDocument();
+    expect(screen.getAllByText("lab-node").length).toBeGreaterThan(0);
+  });
+
   it("filters with search and inspects addresses and endpoints", async () => {
     await upsertDevice(
       extraDevice({

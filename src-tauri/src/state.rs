@@ -17,6 +17,7 @@ use farhop_core::model::{
 use farhop_core::protocols::{
     build_ssh_command, detect_direct_query, normalize_protocol, protocol_label,
 };
+use farhop_core::recents::{recent_direct_query, recent_payload_json, recent_recorded_destination};
 use farhop_core::reconciler::{
     preferred_address_for_device, reconcile_devices, split_merged_device, SplitRule,
 };
@@ -428,6 +429,36 @@ impl AppState {
         self.execute_target("", &target, Some(connection.protocol), &settings)
     }
 
+    /// Relaunches a recorded recent using its device id, protocol, and host.
+    pub fn launch_recent(&self, recent_id: &str) -> Result<LaunchPlan, String> {
+        let recent = self
+            .storage
+            .list_recents(RECENTS_LIMIT)
+            .map_err(|err| err.to_string())?
+            .into_iter()
+            .find(|item| item.id == recent_id)
+            .ok_or_else(|| format!("Recent launch '{recent_id}' was not found."))?;
+        self.relaunch_recent(&recent)
+    }
+
+    /// Relaunches a recent from its stored fields.
+    pub fn relaunch_recent(&self, recent: &RecentLaunch) -> Result<LaunchPlan, String> {
+        let protocol = protocol_override_value(recent.protocol);
+        if let Some(device_id) = recent
+            .device_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            if let Ok(device) = self.find_device(device_id) {
+                let host_override = recorded_host_override(&device, recent);
+                return self.launch_device(device_id, Some(protocol), host_override.as_deref());
+            }
+        }
+        let query = recent_direct_query(recent);
+        self.launch_direct_query(&query, Some(protocol))
+    }
+
     fn execute_target(
         &self,
         device_id: &str,
@@ -459,7 +490,7 @@ impl AppState {
             label: target.label.clone(),
             protocol,
             target_key: recent_target_key(target, protocol),
-            payload_json: serde_json::to_string(&plan).unwrap_or_else(|_| "{}".to_string()),
+            payload_json: recent_payload_json(target),
             launched_at: now_ms(),
         };
         self.storage
@@ -925,6 +956,55 @@ fn select_endpoint(device: &Device, protocol: Protocol) -> Option<&DeviceEndpoin
                 .endpoints
                 .iter()
                 .find(|endpoint| endpoint.protocol == protocol)
+        })
+}
+
+fn protocol_override_value(protocol: Protocol) -> &'static str {
+    match protocol {
+        Protocol::Rdp => "rdp",
+        Protocol::Ssh => "ssh",
+        Protocol::Vnc => "vnc",
+        Protocol::RustDesk => "rustdesk",
+        Protocol::AnyDesk => "anydesk",
+        Protocol::Url => "url",
+    }
+}
+
+fn recorded_host_override(device: &Device, recent: &RecentLaunch) -> Option<String> {
+    let destination = recent_recorded_destination(recent)?;
+    if device_uses_ssh_alias(device, &destination) {
+        return None;
+    }
+    if device_has_destination(device, &destination) {
+        Some(destination)
+    } else {
+        None
+    }
+}
+
+fn device_uses_ssh_alias(device: &Device, destination: &str) -> bool {
+    device.endpoints.iter().any(|endpoint| {
+        endpoint
+            .ssh_alias
+            .as_deref()
+            .is_some_and(|alias| alias.eq_ignore_ascii_case(destination))
+    })
+}
+
+fn device_has_destination(device: &Device, destination: &str) -> bool {
+    device
+        .ip_addresses
+        .iter()
+        .any(|address| address.eq_ignore_ascii_case(destination))
+        || device.endpoints.iter().any(|endpoint| {
+            endpoint
+                .host
+                .as_deref()
+                .is_some_and(|host| host.eq_ignore_ascii_case(destination))
+                || endpoint.rdp_file_path.as_deref() == Some(destination)
+                || endpoint.rustdesk_id.as_deref() == Some(destination)
+                || endpoint.anydesk_id.as_deref() == Some(destination)
+                || endpoint.custom_url.as_deref() == Some(destination)
         })
 }
 

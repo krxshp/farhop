@@ -37,6 +37,7 @@ pub fn run() {
             commands::clear_recents,
             commands::launch_device,
             commands::launch_direct_query,
+            commands::launch_recent,
             commands::copy_ssh_command,
             commands::send_wol,
             commands::wait_until_device_reachable,
