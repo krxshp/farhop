@@ -784,31 +784,33 @@ fn discovered_ssh_and_rdp_keep_usernames_on_reconciled_endpoints() {
     assert_eq!(rdp_endpoint.username.as_deref(), Some("lab-jump"));
 }
 
-fn saved_lab_endpoint(
-    id: &str,
+struct SavedLabEndpoint<'a> {
+    id: &'a str,
     protocol: Protocol,
-    host: &str,
+    host: &'a str,
     port: u16,
-    username: Option<&str>,
+    username: Option<&'a str>,
     source: DeviceSource,
-    source_key: &str,
-    ssh_alias: Option<&str>,
-    rdp_file_path: Option<&str>,
-) -> DeviceEndpoint {
+    source_key: &'a str,
+    ssh_alias: Option<&'a str>,
+    rdp_file_path: Option<&'a str>,
+}
+
+fn saved_lab_endpoint(spec: SavedLabEndpoint<'_>) -> DeviceEndpoint {
     DeviceEndpoint {
-        id: id.to_string(),
+        id: spec.id.to_string(),
         device_id: "saved-lab-jump".to_string(),
-        protocol,
-        host: Some(host.to_string()),
-        port: Some(port),
-        username: username.map(str::to_string),
-        rdp_file_path: rdp_file_path.map(str::to_string),
+        protocol: spec.protocol,
+        host: Some(spec.host.to_string()),
+        port: Some(spec.port),
+        username: spec.username.map(str::to_string),
+        rdp_file_path: spec.rdp_file_path.map(str::to_string),
         rustdesk_id: None,
         anydesk_id: None,
         custom_url: None,
-        ssh_alias: ssh_alias.map(str::to_string),
-        source,
-        source_key: Some(source_key.to_string()),
+        ssh_alias: spec.ssh_alias.map(str::to_string),
+        source: spec.source,
+        source_key: Some(spec.source_key.to_string()),
         is_primary: true,
     }
 }
@@ -838,17 +840,17 @@ fn saved_lab_device(endpoint: DeviceEndpoint, protocol: Protocol) -> Device {
 #[test]
 fn rediscovery_fills_empty_saved_ssh_username() {
     let saved = saved_lab_device(
-        saved_lab_endpoint(
-            "ep-ssh",
-            Protocol::Ssh,
-            "192.0.2.15",
-            22,
-            None,
-            DeviceSource::SshConfig,
-            "lab-jump",
-            Some("lab-jump"),
-            None,
-        ),
+        saved_lab_endpoint(SavedLabEndpoint {
+            id: "ep-ssh",
+            protocol: Protocol::Ssh,
+            host: "192.0.2.15",
+            port: 22,
+            username: None,
+            source: DeviceSource::SshConfig,
+            source_key: "lab-jump",
+            ssh_alias: Some("lab-jump"),
+            rdp_file_path: None,
+        }),
         Protocol::Ssh,
     );
     let discovered = vec![with_username(
@@ -884,17 +886,17 @@ fn rediscovery_fills_empty_saved_ssh_username() {
 #[test]
 fn rediscovery_fills_empty_saved_rdp_username() {
     let saved = saved_lab_device(
-        saved_lab_endpoint(
-            "ep-rdp",
-            Protocol::Rdp,
-            "192.0.2.15",
-            3389,
-            None,
-            DeviceSource::RdpFile,
-            "C:/rdp/lab-jump.rdp",
-            None,
-            Some("C:/rdp/lab-jump.rdp"),
-        ),
+        saved_lab_endpoint(SavedLabEndpoint {
+            id: "ep-rdp",
+            protocol: Protocol::Rdp,
+            host: "192.0.2.15",
+            port: 3389,
+            username: None,
+            source: DeviceSource::RdpFile,
+            source_key: "C:/rdp/lab-jump.rdp",
+            ssh_alias: None,
+            rdp_file_path: Some("C:/rdp/lab-jump.rdp"),
+        }),
         Protocol::Rdp,
     );
     let discovered = vec![with_username(
@@ -933,17 +935,17 @@ fn rediscovery_fills_empty_saved_rdp_username() {
 #[test]
 fn rediscovery_keeps_saved_ssh_and_rdp_usernames() {
     let saved_ssh = saved_lab_device(
-        saved_lab_endpoint(
-            "ep-ssh",
-            Protocol::Ssh,
-            "192.0.2.15",
-            22,
-            Some("sam"),
-            DeviceSource::SshConfig,
-            "lab-jump",
-            Some("lab-jump"),
-            None,
-        ),
+        saved_lab_endpoint(SavedLabEndpoint {
+            id: "ep-ssh",
+            protocol: Protocol::Ssh,
+            host: "192.0.2.15",
+            port: 22,
+            username: Some("sam"),
+            source: DeviceSource::SshConfig,
+            source_key: "lab-jump",
+            ssh_alias: Some("lab-jump"),
+            rdp_file_path: None,
+        }),
         Protocol::Ssh,
     );
     let ssh_discovered = vec![with_username(
@@ -972,17 +974,17 @@ fn rediscovery_keeps_saved_ssh_and_rdp_usernames() {
     assert_eq!(ssh_endpoint.username.as_deref(), Some("sam"));
 
     let saved_rdp = saved_lab_device(
-        saved_lab_endpoint(
-            "ep-rdp",
-            Protocol::Rdp,
-            "192.0.2.15",
-            3389,
-            Some("sam"),
-            DeviceSource::RdpFile,
-            "C:/rdp/lab-jump.rdp",
-            None,
-            Some("C:/rdp/lab-jump.rdp"),
-        ),
+        saved_lab_endpoint(SavedLabEndpoint {
+            id: "ep-rdp",
+            protocol: Protocol::Rdp,
+            host: "192.0.2.15",
+            port: 3389,
+            username: Some("sam"),
+            source: DeviceSource::RdpFile,
+            source_key: "C:/rdp/lab-jump.rdp",
+            ssh_alias: None,
+            rdp_file_path: Some("C:/rdp/lab-jump.rdp"),
+        }),
         Protocol::Rdp,
     );
     let rdp_discovered = vec![with_username(
