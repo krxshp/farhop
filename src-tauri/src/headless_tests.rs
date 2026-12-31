@@ -372,6 +372,7 @@ fn merged_rdp_profile_host_override_connects_to_that_host() {
                 services: vec!["rdp".to_string()],
                 ports: vec![3389],
                 tags: Vec::new(),
+                username: None,
             }],
         )
         .unwrap();
