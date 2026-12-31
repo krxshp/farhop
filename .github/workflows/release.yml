@@ -174,6 +174,9 @@ jobs:
           $password = $env:WINDOWS_SIGN_CERTIFICATE_PASSWORD
           if (-not $password) { $password = $env:WINDOWS_CERTIFICATE_PASSWORD }
           $azureReady = $env:AZURE_SIGNING_CLIENT_ID -and $env:AZURE_SIGNING_TENANT_ID -and $env:AZURE_SIGNING_CLIENT_SECRET -and $env:AZURE_SIGNING_ENDPOINT -and $env:AZURE_SIGNING_ACCOUNT -and $env:AZURE_SIGNING_CERT_PROFILE
+          function Write-GitHubEnv([string]$Line) {
+            [System.IO.File]::AppendAllText($env:GITHUB_ENV, "$Line`n")
+          }
           if ($pfx -and $password) {
             Write-Host "Windows PFX certificate secret is set. Importing it for Authenticode signing."
             $certDir = Join-Path $env:RUNNER_TEMP "farhop-windows-cert"
@@ -181,21 +184,23 @@ jobs:
             $pfxPath = Join-Path $certDir "certificate.pfx"
             [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($pfx))
             $secure = ConvertTo-SecureString -String $password -Force -AsPlainText
-            $imported = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $secure
+            $imported = @(Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $secure)
             Remove-Item -Force $pfxPath
-            "WINDOWS_CERT_THUMBPRINT=$($imported.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append
-            "WINDOWS_SIGN_MODE=pfx" | Out-File -FilePath $env:GITHUB_ENV -Append
+            $thumbprint = ($imported | Where-Object { $_.HasPrivateKey } | Select-Object -First 1).Thumbprint
+            if (-not $thumbprint) { $thumbprint = $imported[0].Thumbprint }
+            Write-GitHubEnv "WINDOWS_CERT_THUMBPRINT=$thumbprint"
+            Write-GitHubEnv "WINDOWS_SIGN_MODE=pfx"
           } elseif ($azureReady) {
             Write-Host "Azure Trusted Signing secrets are set. Installing artifact-signing-cli."
             cargo install artifact-signing-cli --locked
-            "WINDOWS_SIGN_MODE=azure" | Out-File -FilePath $env:GITHUB_ENV -Append
+            Write-GitHubEnv "WINDOWS_SIGN_MODE=azure"
           } elseif ($env:SIGNPATH_API_TOKEN) {
             Write-Host "SIGNPATH_API_TOKEN is set. SignPath submission can run after the unsigned Windows build."
             Write-Host "Updater signatures must be refreshed after SignPath returns signed binaries, before the draft is published."
-            "WINDOWS_SIGN_MODE=signpath" | Out-File -FilePath $env:GITHUB_ENV -Append
+            Write-GitHubEnv "WINDOWS_SIGN_MODE=signpath"
           } else {
             Write-Host "Windows Authenticode secrets are not set. Skipping Authenticode signing. Unsigned pre-release builds will still be produced."
-            "WINDOWS_SIGN_MODE=none" | Out-File -FilePath $env:GITHUB_ENV -Append
+            Write-GitHubEnv "WINDOWS_SIGN_MODE=none"
           }
 
       - name: Note updater signing status
