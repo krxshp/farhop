@@ -463,6 +463,180 @@ describe("MainWindow", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not connect a machine after search filters it out of the list", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "dev-lab-box",
+        nickname: "lab-box",
+        display_name: "lab-box",
+        os_hint: "windows",
+        default_protocol: "rdp",
+        ip_addresses: ["100.64.0.22"],
+        endpoints: [
+          {
+            id: "ep-lab-rdp",
+            device_id: "dev-lab-box",
+            protocol: "rdp",
+            host: "100.64.0.22",
+            port: 3389,
+            username: null,
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "tailscale",
+            source_key: "node-lab-box",
+            is_primary: true,
+          },
+        ],
+        online_status: "online",
+      }),
+    );
+    await renderMainWindow();
+    const shell = screen.getByTestId("main-window");
+
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search machines" }),
+      { target: { value: "lab-box" } },
+    );
+    fireEvent.click(screen.getByRole("option", { name: /lab-box/i }));
+    expect(
+      await screen.findByRole("complementary", { name: "Device inspector" }),
+    ).toHaveTextContent("lab-box");
+
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search machines" }),
+      { target: { value: "no-such-machine" } },
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("complementary", { name: "Device inspector" }),
+      ).not.toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole("option", { name: /lab-box/i }),
+    ).not.toBeInTheDocument();
+
+    const before = await getSnapshot();
+    fireEvent.keyDown(shell, { key: "Enter" });
+    fireEvent.keyDown(
+      screen.getByRole("searchbox", { name: "Search machines" }),
+      {
+        key: "Enter",
+      },
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    const after = await getSnapshot();
+    expect(after.recents[0]?.device_id).toBe(before.recents[0]?.device_id);
+    expect(after.recents[0]?.launched_at).toBe(before.recents[0]?.launched_at);
+    expect(
+      after.recents.some((recent) => recent.device_id === "dev-lab-box"),
+    ).toBe(false);
+  });
+
+  it("does not connect a hidden machine that left the visible list", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "dev-hidden-peer",
+        display_name: "hidden-peer",
+        nickname: "hidden-peer",
+        ip_addresses: ["192.0.2.90"],
+        endpoints: [
+          {
+            id: "ep-hidden",
+            device_id: "dev-hidden-peer",
+            protocol: "ssh",
+            host: "192.0.2.90",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "mdns",
+            source_key: "hidden-peer.local",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await renderMainWindow();
+    const shell = screen.getByTestId("main-window");
+
+    fireEvent.click(screen.getByRole("option", { name: /hidden-peer/i }));
+    expect(
+      await screen.findByRole("complementary", { name: "Device inspector" }),
+    ).toHaveTextContent("hidden-peer");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Hide" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("option", { name: /hidden-peer/i }),
+      ).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("complementary", { name: "Device inspector" }),
+      ).not.toBeInTheDocument();
+    });
+
+    const before = await getSnapshot();
+    fireEvent.keyDown(shell, { key: "Enter" });
+    await Promise.resolve();
+    await Promise.resolve();
+    const after = await getSnapshot();
+    expect(after.recents[0]?.device_id).toBe(before.recents[0]?.device_id);
+    expect(
+      after.recents.some((recent) => recent.device_id === "dev-hidden-peer"),
+    ).toBe(false);
+  });
+
+  it("connects the selected visible machine with Enter", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "dev-lab-box",
+        nickname: "lab-box",
+        display_name: "lab-box",
+        default_protocol: "ssh",
+        ip_addresses: ["192.0.2.22"],
+        endpoints: [
+          {
+            id: "ep-lab-ssh",
+            device_id: "dev-lab-box",
+            protocol: "ssh",
+            host: "192.0.2.22",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "mdns",
+            source_key: "lab-box.local",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await renderMainWindow();
+    const shell = screen.getByTestId("main-window");
+
+    fireEvent.click(screen.getByRole("option", { name: /lab-box/i }));
+    expect(
+      await screen.findByRole("complementary", { name: "Device inspector" }),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(shell, { key: "Enter" });
+    await waitFor(async () => {
+      const snapshot = await getSnapshot();
+      expect(snapshot.recents[0]?.device_id).toBe("dev-lab-box");
+    });
+  });
+
   it("supports keyboard search, selection, connect, and add shortcuts", async () => {
     await renderMainWindow();
     const shell = screen.getByTestId("main-window");
