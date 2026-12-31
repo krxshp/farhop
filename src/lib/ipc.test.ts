@@ -3,6 +3,7 @@ import { dispatchMockAppEvent, subscribeAppEvents } from "./events";
 import {
   getSnapshot,
   launchDevice,
+  launchRecent,
   listDevices,
   MOCK_PING,
   ping,
@@ -46,6 +47,16 @@ describe("mock backend", () => {
     expect(plan.kind).toBe("command");
     const after = await getSnapshot();
     expect(after.recents[0]?.device_id).toBe("dev-workstation");
+  });
+
+  it("relaunches a recorded recent by id", async () => {
+    await launchDevice("dev-workstation", "rdp", "100.64.0.10");
+    const snapshot = await getSnapshot();
+    const recentId = snapshot.recents[0]?.id;
+    expect(recentId).toBeTruthy();
+    await expect(launchRecent(recentId!)).resolves.toMatchObject({
+      kind: "command",
+    });
   });
 
   it("stores a token flag without exposing the token", async () => {

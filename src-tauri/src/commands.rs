@@ -163,6 +163,18 @@ pub fn launch_device(
 }
 
 #[tauri::command]
+pub fn launch_recent(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    recent_id: String,
+) -> Result<LaunchPlan, String> {
+    let plan = state.launch_recent(&recent_id)?;
+    let _ = windows::hide_quick_switcher(&app);
+    tray::rebuild_tray_menu(&app, &state)?;
+    Ok(plan)
+}
+
+#[tauri::command]
 pub fn launch_direct_query(
     app: AppHandle,
     state: State<'_, AppState>,
