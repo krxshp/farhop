@@ -581,9 +581,7 @@ export async function copySshCommand(
     const ssh = found.endpoints.find((item) => item.protocol === "ssh");
     const selected = hostOverride?.trim() || null;
     if (!ssh?.host && !ssh?.ssh_alias) {
-      return found.default_protocol === "ssh"
-        ? `ssh demo@${selected || found.ip_addresses[0]}`
-        : null;
+      return null;
     }
     const host = selected || ssh?.ssh_alias?.trim() || ssh?.host;
     if (!host) {

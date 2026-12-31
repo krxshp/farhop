@@ -33,6 +33,7 @@ import {
   type DirectConnectPreview,
 } from "../../lib/search";
 import type { Device, Protocol, RecentLaunch } from "../../lib/types";
+import { deviceCanCopySsh } from "../../lib/validation";
 import { ActionPalette, type PaletteAction } from "./ActionPalette";
 import { OsIcon, PinIcon, ProtocolIcon } from "./icons";
 
@@ -306,14 +307,16 @@ export default function QuickSwitcher() {
     } else {
       actions.push({ id: "copy-address", label: "Copy Address" });
     }
-    actions.push({ id: "copy-ssh", label: "Copy SSH Command" });
-    if (addresses.length > 1) {
-      for (const address of addresses) {
-        actions.push({
-          id: `copy-ssh-${address}`,
-          label: `Copy SSH ${address}`,
-          hint: "SSH",
-        });
+    if (deviceCanCopySsh(device)) {
+      actions.push({ id: "copy-ssh", label: "Copy SSH Command" });
+      if (addresses.length > 1) {
+        for (const address of addresses) {
+          actions.push({
+            id: `copy-ssh-${address}`,
+            label: `Copy SSH ${address}`,
+            hint: "SSH",
+          });
+        }
       }
     }
     actions.push({

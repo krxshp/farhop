@@ -1766,11 +1766,7 @@ export function draftToDevice(draft: DeviceFormDraft): Device {
 }
 
 export function deviceCanCopySsh(device: Device): boolean {
-  const ssh =
-    device.endpoints.find((endpoint) => endpoint.protocol === "ssh") ??
-    (device.default_protocol === "ssh"
-      ? device.endpoints.find((endpoint) => endpoint.is_primary)
-      : undefined);
+  const ssh = device.endpoints.find((endpoint) => endpoint.protocol === "ssh");
   if (!ssh) {
     return false;
   }
