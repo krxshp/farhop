@@ -4,8 +4,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use farhop_core::launcher::{
-    build_launch_plan, prune_stale_rdp_files, write_cached_rdp_file, LaunchError, LaunchPlan,
-    LaunchTarget, MockOsLauncher, OsLauncher, TargetOs, DEFAULT_RDP_CACHE_MAX_AGE,
+    build_launch_plan, find_windows_terminal, find_windows_terminal_in, prune_stale_rdp_files,
+    windows_creation_flags, windows_spawn_mode_for_plan, windows_spawn_mode_for_program,
+    write_cached_rdp_file, LaunchError, LaunchPlan, LaunchTarget, MockOsLauncher, OsLauncher,
+    TargetOs, WindowsSpawnMode, DEFAULT_RDP_CACHE_MAX_AGE, WINDOWS_CREATE_NEW_CONSOLE,
+    WINDOWS_CREATE_NO_WINDOW, WINDOWS_DETACHED_PROCESS,
 };
 use farhop_core::model::{
     AppSettings, Device, DeviceEndpoint, DeviceSource, OnlineStatus, Protocol, RustDeskUriStyle,
@@ -66,6 +69,34 @@ fn ssh_target() -> LaunchTarget {
         custom_url: None,
         ssh_alias: Some("lab-jump".to_string()),
     }
+}
+
+fn windows_ssh_lab_target() -> LaunchTarget {
+    LaunchTarget {
+        label: "lab-jump".to_string(),
+        protocol: Protocol::Ssh,
+        host: Some("192.0.2.10".to_string()),
+        port: None,
+        username: Some("alex".to_string()),
+        rdp_file: None,
+        rustdesk_id: None,
+        anydesk_id: None,
+        custom_url: None,
+        ssh_alias: Some("lab-jump".to_string()),
+    }
+}
+
+fn program_file_name(program: &str) -> &str {
+    program
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(program)
+}
+
+fn is_windows_terminal_program(program: &str) -> bool {
+    let name = program_file_name(program);
+    name.eq_ignore_ascii_case("wt.exe") || name.eq_ignore_ascii_case("wt")
 }
 
 fn rdp_host_target() -> LaunchTarget {
@@ -529,20 +560,23 @@ fn ssh_plans_cover_all_operating_systems() {
 
     let windows_wt = with_app(settings(), Protocol::Ssh, "Windows Terminal");
     let wt_plan = plan_for(&target, None, &windows_wt, TargetOs::Windows, &cache.path);
+    let (wt_program, wt_args, wt_generated) = command_plan(&wt_plan);
+    assert!(is_windows_terminal_program(wt_program));
     assert_eq!(
-        wt_plan,
-        LaunchPlan::Command {
-            program: "wt.exe".to_string(),
-            args: vec![
-                "new-tab".to_string(),
-                "--".to_string(),
-                "ssh".to_string(),
-                "-p".to_string(),
-                "2222".to_string(),
-                "alex@lab-jump".to_string()
-            ],
-            generated_rdp_file: None,
-        }
+        wt_args,
+        &[
+            "new-tab".to_string(),
+            "--".to_string(),
+            "ssh".to_string(),
+            "-p".to_string(),
+            "2222".to_string(),
+            "alex@lab-jump".to_string()
+        ]
+    );
+    assert!(wt_generated.is_none());
+    assert_eq!(
+        windows_spawn_mode_for_plan(&wt_plan),
+        WindowsSpawnMode::Detached
     );
 
     let windows_ssh = with_app(settings(), Protocol::Ssh, "ssh");
@@ -774,11 +808,11 @@ fn windows_default_ssh_uses_terminal_or_openssh() {
         TargetOs::Windows,
         &cache.path,
     );
-    match plan {
-        LaunchPlan::Command { program, args, .. } if program == "wt.exe" => {
+    match &plan {
+        LaunchPlan::Command { program, args, .. } if is_windows_terminal_program(program) => {
             assert_eq!(
                 args,
-                vec![
+                &vec![
                     "new-tab".to_string(),
                     "--".to_string(),
                     "ssh".to_string(),
@@ -787,18 +821,222 @@ fn windows_default_ssh_uses_terminal_or_openssh() {
                     "alex@lab-jump".to_string()
                 ]
             );
+            assert_eq!(
+                windows_spawn_mode_for_plan(&plan),
+                WindowsSpawnMode::Detached
+            );
         }
         LaunchPlan::Command { program, args, .. } => {
             assert_eq!(program, "ssh.exe");
             assert_eq!(
                 args,
-                vec![
+                &vec![
                     "-p".to_string(),
                     "2222".to_string(),
                     "alex@lab-jump".to_string()
                 ]
             );
+            assert_eq!(
+                windows_spawn_mode_for_plan(&plan),
+                WindowsSpawnMode::VisibleConsole
+            );
         }
         other => panic!("expected windows ssh command, got {other:?}"),
+    }
+    assert_no_shell(&plan);
+}
+
+#[test]
+fn windows_ssh_plan_opens_visible_terminal_for_lab_jump() {
+    let cache = TempDir::new("windows-ssh-lab");
+    let target = windows_ssh_lab_target();
+    let plan = plan_for(&target, None, &settings(), TargetOs::Windows, &cache.path);
+    match &plan {
+        LaunchPlan::Command { program, args, .. } if is_windows_terminal_program(program) => {
+            assert_eq!(
+                args,
+                &vec![
+                    "new-tab".to_string(),
+                    "--".to_string(),
+                    "ssh".to_string(),
+                    "alex@lab-jump".to_string()
+                ]
+            );
+        }
+        LaunchPlan::Command { program, args, .. } => {
+            assert_eq!(program, "ssh.exe");
+            assert_eq!(args, &vec!["alex@lab-jump".to_string()]);
+            assert_eq!(
+                windows_spawn_mode_for_plan(&plan),
+                WindowsSpawnMode::VisibleConsole
+            );
+        }
+        other => panic!("expected windows ssh command, got {other:?}"),
+    }
+    assert_no_shell(&plan);
+
+    let mut host_only = windows_ssh_lab_target();
+    host_only.ssh_alias = None;
+    let host_plan = plan_for(
+        &host_only,
+        None,
+        &settings(),
+        TargetOs::Windows,
+        &cache.path,
+    );
+    let (program, args, generated) = command_plan(&host_plan);
+    assert!(generated.is_none());
+    if is_windows_terminal_program(program) {
+        assert_eq!(
+            args,
+            &[
+                "new-tab".to_string(),
+                "--".to_string(),
+                "ssh".to_string(),
+                "alex@192.0.2.10".to_string()
+            ]
+        );
+    } else {
+        assert_eq!(program, "ssh.exe");
+        assert_eq!(args, &["alex@192.0.2.10".to_string()]);
+        assert_eq!(
+            windows_spawn_mode_for_plan(&host_plan),
+            WindowsSpawnMode::VisibleConsole
+        );
+    }
+    assert_no_shell(&host_plan);
+
+    let ssh_pref = with_app(settings(), Protocol::Ssh, "ssh");
+    let ssh_plan = plan_for(
+        &windows_ssh_lab_target(),
+        None,
+        &ssh_pref,
+        TargetOs::Windows,
+        &cache.path,
+    );
+    assert_eq!(
+        ssh_plan,
+        LaunchPlan::Command {
+            program: "ssh.exe".to_string(),
+            args: vec!["alex@lab-jump".to_string()],
+            generated_rdp_file: None,
+        }
+    );
+    assert_eq!(
+        windows_spawn_mode_for_plan(&ssh_plan),
+        WindowsSpawnMode::VisibleConsole
+    );
+    assert_no_shell(&ssh_plan);
+}
+
+#[test]
+fn windows_spawn_flags_keep_gui_launches_detached() {
+    assert_eq!(
+        windows_spawn_mode_for_program("ssh.exe"),
+        WindowsSpawnMode::VisibleConsole
+    );
+    assert_eq!(
+        windows_spawn_mode_for_program("ssh"),
+        WindowsSpawnMode::VisibleConsole
+    );
+    assert_eq!(
+        windows_spawn_mode_for_program(r"C:\Windows\System32\OpenSSH\ssh.exe"),
+        WindowsSpawnMode::VisibleConsole
+    );
+    assert_eq!(
+        windows_spawn_mode_for_program("plink.exe"),
+        WindowsSpawnMode::VisibleConsole
+    );
+    assert_eq!(
+        windows_spawn_mode_for_program("mstsc.exe"),
+        WindowsSpawnMode::Detached
+    );
+    assert_eq!(
+        windows_spawn_mode_for_program("explorer.exe"),
+        WindowsSpawnMode::Detached
+    );
+    assert_eq!(
+        windows_spawn_mode_for_program("wt.exe"),
+        WindowsSpawnMode::Detached
+    );
+    assert_eq!(
+        windows_spawn_mode_for_program(r"C:\Users\demo\AppData\Local\Microsoft\WindowsApps\wt.exe"),
+        WindowsSpawnMode::Detached
+    );
+
+    assert_eq!(
+        windows_creation_flags(WindowsSpawnMode::Detached),
+        WINDOWS_CREATE_NO_WINDOW | WINDOWS_DETACHED_PROCESS
+    );
+    assert_eq!(
+        windows_creation_flags(WindowsSpawnMode::VisibleConsole),
+        WINDOWS_CREATE_NEW_CONSOLE
+    );
+    assert_eq!(
+        windows_creation_flags(WindowsSpawnMode::VisibleConsole) & WINDOWS_CREATE_NO_WINDOW,
+        0
+    );
+
+    let cache = TempDir::new("windows-spawn-gui");
+    let rdp = plan_for(
+        &rdp_host_target(),
+        None,
+        &settings(),
+        TargetOs::Windows,
+        &cache.path,
+    );
+    assert_eq!(
+        windows_spawn_mode_for_plan(&rdp),
+        WindowsSpawnMode::Detached
+    );
+    let (program, _, generated) = command_plan(&rdp);
+    assert_eq!(program, "mstsc.exe");
+    assert!(generated.is_some());
+
+    let uri = LaunchPlan::OpenUri {
+        uri: "vnc://alex@192.0.2.10".to_string(),
+        app: None,
+    };
+    assert_eq!(
+        windows_spawn_mode_for_plan(&uri),
+        WindowsSpawnMode::Detached
+    );
+
+    let file = LaunchPlan::OpenFile {
+        path: PathBuf::from(r"C:\Users\demo\Documents\RDP\lab-jump.rdp"),
+        app: None,
+    };
+    assert_eq!(
+        windows_spawn_mode_for_plan(&file),
+        WindowsSpawnMode::Detached
+    );
+}
+
+#[test]
+fn windows_terminal_lookup_checks_path_and_windows_apps() {
+    let root = TempDir::new("wt-lookup");
+    let path_dir = root.path.join("bin");
+    let local_app_data = root.path.join("LocalAppData");
+    let windows_apps = local_app_data.join("Microsoft").join("WindowsApps");
+    fs::create_dir_all(&path_dir).unwrap();
+    fs::create_dir_all(&windows_apps).unwrap();
+
+    assert_eq!(find_windows_terminal_in(None, Some(&local_app_data)), None);
+
+    let windows_apps_wt = windows_apps.join("wt.exe");
+    fs::write(&windows_apps_wt, b"wt").unwrap();
+    let found_apps = find_windows_terminal_in(None, Some(&local_app_data)).expect("windows apps");
+    assert_eq!(PathBuf::from(&found_apps), windows_apps_wt);
+
+    let path_wt = path_dir.join("wt.exe");
+    fs::write(&path_wt, b"wt").unwrap();
+    let path_var = std::env::join_paths([&path_dir]).unwrap();
+    let found_path =
+        find_windows_terminal_in(Some(path_var.as_os_str()), Some(&local_app_data)).expect("path");
+    assert_eq!(PathBuf::from(&found_path), path_wt);
+
+    let live = find_windows_terminal();
+    if let Some(program) = live {
+        assert!(is_windows_terminal_program(&program));
     }
 }
