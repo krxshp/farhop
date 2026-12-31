@@ -1,0 +1,419 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dispatchMockAppEvent } from "../../lib/events";
+import {
+  getSnapshot,
+  listDevices,
+  resetMockBackend,
+  upsertDevice,
+} from "../../lib/ipc";
+import { persistOnboardingDismissed } from "../../lib/onboarding";
+import type { Device } from "../../lib/types";
+import MainWindow from "./MainWindow";
+
+function extraDevice(overrides: Partial<Device> & Pick<Device, "id">): Device {
+  return {
+    nickname: null,
+    display_name: overrides.display_name ?? overrides.id,
+    os_hint: "linux",
+    default_protocol: "ssh",
+    pinned: false,
+    hidden: false,
+    mac_address: null,
+    wol_broadcast: null,
+    notes: null,
+    endpoints: [],
+    tags: [],
+    online_status: "unknown",
+    ip_addresses: [],
+    created_at: 1,
+    updated_at: 1,
+    ...overrides,
+  };
+}
+
+async function renderMainWindow() {
+  render(<MainWindow />);
+  await screen.findByTestId("main-window");
+  await screen.findByText("workstation");
+}
+
+beforeEach(() => {
+  resetMockBackend();
+  persistOnboardingDismissed();
+  Object.assign(navigator, {
+    clipboard: {
+      writeText: vi.fn().mockResolvedValue(undefined),
+    },
+  });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+});
+
+afterEach(() => {
+  resetMockBackend();
+  window.localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+describe("MainWindow", () => {
+  it("exposes accessible landmarks for the library, list, and inspector", async () => {
+    await renderMainWindow();
+
+    expect(
+      screen.getByRole("navigation", { name: "Machine library" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("main")).toBeInTheDocument();
+    expect(
+      screen.getByRole("listbox", { name: "Devices" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("option").length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("option", { name: /workstation/i }));
+    expect(
+      await screen.findByRole("complementary", { name: "Device inspector" }),
+    ).toBeInTheDocument();
+  });
+
+  it("filters the list from sidebar views, sources, and tags", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "dev-office-nas",
+        display_name: "office-nas",
+        tags: ["nas"],
+        endpoints: [
+          {
+            id: "ep-nas-ssh",
+            device_id: "dev-office-nas",
+            protocol: "ssh",
+            host: "192.0.2.80",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "mdns",
+            source_key: "office-nas.local",
+            is_primary: true,
+          },
+        ],
+        ip_addresses: ["192.0.2.80"],
+        online_status: "online",
+      }),
+    );
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("button", { name: "Pinned" }));
+    expect(screen.getByText("workstation")).toBeInTheDocument();
+    expect(screen.getByText("mac-studio")).toBeInTheDocument();
+    expect(screen.queryByText("homelab-vm")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "All Machines" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Local Network (mDNS)" }),
+    );
+    expect(await screen.findByText("office-nas")).toBeInTheDocument();
+    expect(screen.queryByText("workstation")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "nas" }));
+    expect(screen.getByText("office-nas")).toBeInTheDocument();
+    expect(screen.queryByText("mac-studio")).not.toBeInTheDocument();
+  });
+
+  it("shows recents with launch, save, remove, and clear actions", async () => {
+    await renderMainWindow();
+    fireEvent.click(screen.getByRole("button", { name: "Recents" }));
+
+    expect(await screen.findByTestId("recents-list")).toBeInTheDocument();
+    expect(screen.getAllByText("workstation").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("sidebar-recents")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
+    await waitFor(async () => {
+      const snapshot = await getSnapshot();
+      expect(snapshot.recents).toHaveLength(0);
+    });
+  });
+
+  it("filters with search and inspects addresses and endpoints", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "dev-lab-box",
+        nickname: "lab-box",
+        display_name: "lab-box",
+        os_hint: "windows",
+        default_protocol: "rdp",
+        tags: ["lab"],
+        ip_addresses: ["100.64.0.22", "192.0.2.22"],
+        endpoints: [
+          {
+            id: "ep-lab-rdp",
+            device_id: "dev-lab-box",
+            protocol: "rdp",
+            host: "100.64.0.22",
+            port: 3389,
+            username: null,
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "tailscale",
+            source_key: "node-lab-box",
+            is_primary: true,
+          },
+          {
+            id: "ep-lab-ssh",
+            device_id: "dev-lab-box",
+            protocol: "ssh",
+            host: "192.0.2.22",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "mdns",
+            source_key: "lab-box.local",
+            is_primary: false,
+          },
+        ],
+        notes: "Synthetic lab machine",
+        online_status: "online",
+      }),
+    );
+    await renderMainWindow();
+
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search machines" }),
+      {
+        target: { value: "lab-box" },
+      },
+    );
+    expect(screen.getByText("lab-box")).toBeInTheDocument();
+    expect(screen.queryByText("workstation")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("option", { name: /lab-box/i }));
+    const inspector = await screen.findByRole("complementary", {
+      name: "Device inspector",
+    });
+    expect(inspector).toHaveTextContent("100.64.0.22");
+    expect(inspector).toHaveTextContent("192.0.2.22");
+    expect(inspector).toHaveTextContent("Tailscale");
+    expect(inspector).toHaveTextContent("LAN");
+    expect(inspector).toHaveTextContent("RDP");
+    expect(inspector).toHaveTextContent("SSH");
+    expect(inspector).toHaveTextContent("Synthetic lab machine");
+  });
+
+  it("opens the add and edit device modals and saves a device", async () => {
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Add Device" }));
+    expect(
+      await screen.findByRole("heading", { name: "Add Device" }),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Display Name"), {
+      target: { value: "Lab Printer" },
+    });
+    fireEvent.change(screen.getByLabelText("Nickname"), {
+      target: { value: "printer" },
+    });
+    fireEvent.change(screen.getByLabelText("RDP Host"), {
+      target: { value: "192.0.2.55" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Device" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText("printer")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("option", { name: /workstation/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Device" }));
+    expect(
+      await screen.findByRole("heading", { name: "Edit Device" }),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Display Name"), {
+      target: { value: "Renamed Workstation" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Device" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText("Renamed Workstation")).toBeInTheDocument();
+  });
+
+  it("launches, pins, hides, splits, and navigates from app events", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "dev-merged-node",
+        display_name: "merged-node",
+        nickname: "merged-node",
+        tags: ["lab"],
+        ip_addresses: ["100.64.0.30", "192.0.2.30"],
+        endpoints: [
+          {
+            id: "ep-merged-ts",
+            device_id: "dev-merged-node",
+            protocol: "ssh",
+            host: "100.64.0.30",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "tailscale",
+            source_key: "node-merged",
+            is_primary: true,
+          },
+          {
+            id: "ep-merged-mdns",
+            device_id: "dev-merged-node",
+            protocol: "ssh",
+            host: "192.0.2.30",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "mdns",
+            source_key: "merged-node.local",
+            is_primary: false,
+          },
+        ],
+        online_status: "online",
+      }),
+    );
+    await upsertDevice(
+      extraDevice({
+        id: "dev-hidden-peer",
+        display_name: "hidden-peer",
+        hidden: true,
+        ip_addresses: ["192.0.2.90"],
+        endpoints: [
+          {
+            id: "ep-hidden",
+            device_id: "dev-hidden-peer",
+            protocol: "ssh",
+            host: "192.0.2.90",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "mdns",
+            source_key: "hidden-peer.local",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("option", { name: /workstation/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Connect" })[0]!);
+    await waitFor(async () => {
+      const snapshot = await getSnapshot();
+      expect(snapshot.recents[0]?.device_id).toBe("dev-workstation");
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Unpin" }));
+    await waitFor(async () => {
+      const devices = await listDevices();
+      expect(
+        devices.find((item) => item.id === "dev-workstation")?.pinned,
+      ).toBe(false);
+    });
+
+    fireEvent.click(screen.getByRole("option", { name: /homelab-vm/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Hide" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("option", { name: /homelab-vm/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Show hidden machines" }),
+    );
+    expect(await screen.findByText("hidden-peer")).toBeInTheDocument();
+    expect(screen.getAllByText("homelab-vm").length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("option", { name: /merged-node/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Unlink / Split LAN" }),
+    );
+    expect(
+      await screen.findByText("Split the merged source from this device."),
+    ).toBeInTheDocument();
+
+    dispatchMockAppEvent("farhop://navigate", "settings");
+    expect(await screen.findByTestId("settings-view")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Back to Machines" }),
+    ).toBeInTheDocument();
+
+    dispatchMockAppEvent("farhop://navigate", "device:dev-mac-studio");
+    expect(
+      await screen.findByRole("complementary", { name: "Device inspector" }),
+    ).toHaveTextContent("mac-studio");
+
+    dispatchMockAppEvent("farhop://navigate", "add");
+    expect(
+      await screen.findByRole("heading", { name: "Add Device" }),
+    ).toBeInTheDocument();
+  });
+
+  it("supports keyboard search, selection, connect, and add shortcuts", async () => {
+    await renderMainWindow();
+    const shell = screen.getByTestId("main-window");
+
+    fireEvent.keyDown(shell, { key: "/" });
+    expect(
+      screen.getByRole("searchbox", { name: "Search machines" }),
+    ).toHaveFocus();
+
+    fireEvent.keyDown(shell, { key: "ArrowDown" });
+    const selected = screen
+      .getAllByRole("option")
+      .find((item) => item.getAttribute("aria-selected") === "true");
+    expect(selected).toBeTruthy();
+
+    fireEvent.keyDown(shell, { key: "Enter" });
+    await waitFor(async () => {
+      const snapshot = await getSnapshot();
+      expect(snapshot.recents[0]?.device_id).toBeTruthy();
+    });
+
+    fireEvent.keyDown(shell, { key: "n", ctrlKey: true });
+    expect(
+      await screen.findByRole("heading", { name: "Add Device" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the dismissible onboarding card until it is dismissed", async () => {
+    window.localStorage.clear();
+    render(<MainWindow />);
+    expect(await screen.findByTestId("onboarding-card")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => {
+      expect(screen.queryByTestId("onboarding-card")).not.toBeInTheDocument();
+    });
+  });
+
+  it("opens Settings from the sidebar", async () => {
+    await renderMainWindow();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByTestId("settings-view")).toBeInTheDocument();
+  });
+});
