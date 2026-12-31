@@ -360,6 +360,7 @@ export default function MainWindow() {
       <Sidebar
         devices={devices}
         recents={shownRecents}
+        query={query}
         providers={providers}
         view={view}
         showHidden={showHidden}
