@@ -62,10 +62,19 @@ pub fn run() {
             let data_dir = resolve_data_dir(default_dir);
             let state = AppState::open(data_dir).map_err(std::io::Error::other)?;
             let settings = state.settings().map_err(std::io::Error::other)?;
-            state.sync_mdns(settings.mdns_enabled);
             app.manage(state);
 
             if let Some(managed) = app.try_state::<AppState>() {
+                let handle = app.handle().clone();
+                managed.set_mdns_update_handler(move |records| {
+                    if let Some(state) = handle.try_state::<AppState>() {
+                        if state.apply_mdns_records(&records).is_ok() {
+                            let _ = tray::rebuild_tray_menu(&handle, &state);
+                            tray::emit_inventory_events(&handle, &state);
+                        }
+                    }
+                });
+                managed.sync_mdns(settings.mdns_enabled);
                 tray::setup_tray(app.handle(), &managed).map_err(std::io::Error::other)?;
             }
 
