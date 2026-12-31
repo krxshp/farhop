@@ -792,19 +792,19 @@ fn copy_ssh_and_probe_honor_selected_synthetic_address() {
         .copy_ssh_command(&device.id, None)
         .unwrap()
         .expect("default ssh command");
-    assert_eq!(default_copy, "ssh demo@lab-box");
+    assert_eq!(default_copy, "ssh -p 22 demo@lab-box");
 
     let lan_copy = state
         .copy_ssh_command(&device.id, Some("192.0.2.10"))
         .unwrap()
         .expect("lan ssh command");
-    assert_eq!(lan_copy, "ssh demo@192.0.2.10");
+    assert_eq!(lan_copy, "ssh -p 22 demo@192.0.2.10");
 
     let tailscale_copy = state
         .copy_ssh_command(&device.id, Some("100.64.0.10"))
         .unwrap()
         .expect("tailscale ssh command");
-    assert_eq!(tailscale_copy, "ssh demo@100.64.0.10");
+    assert_eq!(tailscale_copy, "ssh -p 22 demo@100.64.0.10");
 
     let preferred = state
         .probe_host_for_device(&device, None)
