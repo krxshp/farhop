@@ -167,7 +167,7 @@ fn memory_and_file_databases_open_and_migrate() {
     let version: i32 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
     drop(conn);
 
     let reopened = Storage::open(&temp.path).expect("reopen migrated db");
@@ -180,7 +180,7 @@ fn memory_and_file_databases_open_and_migrate() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version_again, 1);
+    assert_eq!(version_again, 2);
 }
 
 #[test]
@@ -349,6 +349,47 @@ fn recents_deduplicate_and_prune_to_latest_fifty() {
     assert_eq!(storage.list_recents(100).unwrap().len(), 49);
     storage.clear_recents().unwrap();
     assert!(storage.list_recents(10).unwrap().is_empty());
+}
+
+#[test]
+fn recents_keep_discovered_device_ids_absent_from_saved_devices() {
+    let storage = Storage::open_in_memory().unwrap();
+    let recent = RecentLaunch {
+        id: "recent-discovered".to_string(),
+        device_id: Some("discovered:tailscale:node-lab".to_string()),
+        label: "lab-node".to_string(),
+        protocol: Protocol::Ssh,
+        target_key: "ssh:lab-node.example.ts.net".to_string(),
+        payload_json:
+            "{\"host\":\"lab-node.example.ts.net\",\"query\":\"lab-node.example.ts.net\"}"
+                .to_string(),
+        launched_at: 42,
+    };
+    storage.record_recent(&recent).unwrap();
+    let stored = storage.list_recents(10).unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(
+        stored[0].device_id.as_deref(),
+        Some("discovered:tailscale:node-lab")
+    );
+    assert_eq!(stored[0].target_key, "ssh:lab-node.example.ts.net");
+}
+
+#[test]
+fn recents_drop_blank_device_ids_only() {
+    let storage = Storage::open_in_memory().unwrap();
+    let recent = RecentLaunch {
+        id: "recent-blank".to_string(),
+        device_id: Some("   ".to_string()),
+        label: "192.0.2.10".to_string(),
+        protocol: Protocol::Rdp,
+        target_key: "rdp:192.0.2.10".to_string(),
+        payload_json: "{}".to_string(),
+        launched_at: 7,
+    };
+    storage.record_recent(&recent).unwrap();
+    let stored = storage.list_recents(1).unwrap();
+    assert_eq!(stored[0].device_id, None);
 }
 
 #[test]

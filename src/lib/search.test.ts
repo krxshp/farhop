@@ -137,6 +137,29 @@ describe("rankDevices", () => {
     ).toEqual(["newer", "older"]);
   });
 
+  it("ranks discovered devices by recents that keep inventory ids", () => {
+    const devices = [
+      makeDevice("discovered:mdns:office-nas.local", {
+        nickname: "office-nas",
+        ip_addresses: ["192.0.2.10"],
+      }),
+      makeDevice("discovered:tailscale:node-lab", {
+        nickname: "lab-node",
+        ip_addresses: ["100.64.0.10"],
+      }),
+    ];
+    const recents = [
+      recent("discovered:tailscale:node-lab", 80),
+      recent("discovered:mdns:office-nas.local", 20),
+    ];
+    expect(
+      rankDevices(devices, "", recents).map((item) => item.device.id),
+    ).toEqual([
+      "discovered:tailscale:node-lab",
+      "discovered:mdns:office-nas.local",
+    ]);
+  });
+
   it("matches hostname, IP, OS, protocol, tags, source, IDs, alias, and rdp path", () => {
     const device = makeDevice("rich", {
       nickname: "studio",

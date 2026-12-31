@@ -128,6 +128,85 @@ fn dry_run_launch_records_recent_without_requiring_a_client() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+fn discovered_device(id: &str, name: &str, host: &str, extra_host: Option<&str>) -> Device {
+    let mut device = sample_device(id, name, host, false);
+    device.endpoints[0].source = DeviceSource::Tailscale;
+    device.endpoints[0].source_key = Some("node-lab".to_string());
+    device.ip_addresses = extra_host
+        .map(|other| vec![host.to_string(), other.to_string()])
+        .unwrap_or_else(|| vec![host.to_string()]);
+    device
+}
+
+fn plan_mentions_host(plan: &LaunchPlan, host: &str) -> bool {
+    match plan {
+        LaunchPlan::Command { args, .. } => args.iter().any(|arg| arg.contains(host)),
+        LaunchPlan::OpenUri { uri, .. } => uri.contains(host),
+        LaunchPlan::OpenFile { path, .. } => path.to_string_lossy().contains(host),
+    }
+}
+
+#[test]
+fn discovered_device_recents_keep_inventory_id_and_relaunch() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    let device = discovered_device(
+        "discovered:tailscale:node-lab",
+        "lab-node",
+        "100.64.0.10",
+        Some("192.0.2.10"),
+    );
+    *state.devices.lock().unwrap() = vec![device];
+    let plan = state
+        .launch_device(
+            "discovered:tailscale:node-lab",
+            Some("ssh"),
+            Some("192.0.2.10"),
+        )
+        .unwrap();
+    assert!(plan_mentions_host(&plan, "192.0.2.10"));
+    let recents = state.storage.list_recents(10).unwrap();
+    assert_eq!(recents.len(), 1);
+    assert_eq!(
+        recents[0].device_id.as_deref(),
+        Some("discovered:tailscale:node-lab")
+    );
+    let replay = state.launch_recent(&recents[0].id).unwrap();
+    std::env::remove_var(DRY_RUN_ENV);
+    assert!(plan_mentions_host(&replay, "192.0.2.10"));
+    let replayed = state.storage.list_recents(10).unwrap();
+    assert_eq!(
+        replayed[0].device_id.as_deref(),
+        Some("discovered:tailscale:node-lab")
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn tray_direct_recent_keeps_recorded_protocol_and_host_port() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    state
+        .launch_direct_query("lab-node.example.ts.net:3390", Some("rdp"))
+        .unwrap();
+    let recents = state.storage.list_recents(10).unwrap();
+    assert_eq!(recents.len(), 1);
+    assert_eq!(recents[0].device_id, None);
+    assert_eq!(recents[0].protocol, Protocol::Rdp);
+    assert!(recents[0].payload_json.contains("lab-node.example.ts.net"));
+    assert!(recents[0].payload_json.contains("3390"));
+    state.relaunch_recent(&recents[0]).unwrap();
+    std::env::remove_var(DRY_RUN_ENV);
+    let replayed = state.storage.list_recents(1).unwrap();
+    assert_eq!(replayed[0].protocol, Protocol::Rdp);
+    assert!(replayed[0]
+        .payload_json
+        .contains("lab-node.example.ts.net:3390"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn tray_menu_model_lists_hotkey_pinned_and_recent() {
     let devices = vec![
