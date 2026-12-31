@@ -20,14 +20,3 @@ pub use model::*;
 pub fn core_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn core_version_matches_package() {
-        assert_eq!(core_version(), env!("CARGO_PKG_VERSION"));
-        assert!(!core_version().is_empty());
-    }
-}

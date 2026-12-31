@@ -1,7 +1,23 @@
 # Contributing to Farhop
 
 Thanks for helping with Farhop. This repository is public. Keep changes
-small, test them headlessly, and never publish real machine data.
+small, and never publish real machine data.
+
+## Branches
+
+Long-lived branches are `main`, `beta`, and `dev`.
+
+- `main` is the stable product branch. It does not include the test suite.
+- `beta` is the pre-release branch. It includes the test suite.
+- `dev` is the development branch. It includes the test suite.
+
+Open product pull requests against `main`. Put new or updated tests in a
+separate pull request against `dev`. Do not merge `main` into `dev` after
+this split, because that would delete the tests. Cherry-pick product
+commits onto `dev` instead.
+
+Delete a pull-request branch after it merges. GitHub is set to do that
+automatically.
 
 ## Prerequisites
 
@@ -20,11 +36,23 @@ pnpm tauri dev
 ```
 
 `pnpm tauri dev` starts the Vite frontend and the Tauri desktop shell.
-Headless unit tests do not need a visible window.
 
-## Headless checks
+## Checks on `main`
 
-Run these before opening a pull request:
+Run these before opening a product pull request:
+
+```bash
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --check
+pnpm typecheck
+pnpm lint
+pnpm build
+pnpm format:check
+```
+
+## Tests on `dev`
+
+Check out `dev` to add or run tests:
 
 ```bash
 cargo test --workspace
@@ -37,9 +65,9 @@ pnpm build
 pnpm format:check
 ```
 
-CI also runs a multi-OS compile check. Keep `farhop-core` free of Tauri
-and UI dependencies so discovery, parsing, and launch planning stay
-testable without a WebView.
+Headless unit tests do not need a visible window. Keep `farhop-core` free
+of Tauri and UI dependencies so discovery, parsing, and launch planning
+stay testable without a WebView.
 
 ## Public-repo privacy rules
 
@@ -67,7 +95,7 @@ screenshots.
 2. Link the issue with `Closes #N` in the pull request body.
 3. Keep `crates/farhop-core` UI-free. Desktop shell code belongs in
    `src-tauri`. React UI belongs in `src`.
-4. Add or update headless tests for behavior you change.
+4. Product changes go to `main`. Matching tests go to `dev`.
 5. Do not add telemetry, remote password storage, or shell-built command
    strings.
 6. Do not use em dashes or en dashes in docs, commits, or pull requests.

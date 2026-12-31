@@ -436,12 +436,6 @@ impl AppState {
         }
     }
 
-    /// Replaces the Tailscale API HTTP client. Used by headless tests.
-    #[cfg(test)]
-    pub fn set_tailscale_api_http_client_for_tests(&self, client: Box<dyn TailscaleApiHttpClient>) {
-        *lock(&self.tailscale_api_http) = Some(client);
-    }
-
     /// Plans and optionally executes a device launch, then records a recent.
     pub fn launch_device(
         &self,

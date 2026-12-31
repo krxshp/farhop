@@ -548,31 +548,3 @@ fn now_ms() -> i64 {
         .map(|duration| duration.as_millis() as i64)
         .unwrap_or(0)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::net::{Ipv4Addr, Ipv6Addr};
-
-    #[test]
-    fn normalize_hostname_adds_local_suffix() {
-        assert_eq!(
-            normalize_local_hostname("Studio.local."),
-            Some("studio.local".to_string())
-        );
-        assert_eq!(
-            normalize_local_hostname("homelab"),
-            Some("homelab.local".to_string())
-        );
-    }
-
-    #[test]
-    fn protocol_tags_cover_browsed_types() {
-        assert_eq!(protocol_tag("_ssh._tcp.local."), Some("ssh"));
-        assert_eq!(protocol_tag("_device-info._tcp.local."), None);
-        assert!(is_usable_ipv4(Ipv4Addr::new(192, 0, 2, 10)));
-        assert!(!is_usable_ipv6(
-            "fe80::1".parse::<Ipv6Addr>().expect("link-local")
-        ));
-    }
-}

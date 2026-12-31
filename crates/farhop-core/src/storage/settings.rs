@@ -58,27 +58,3 @@ fn merge_json(base: &mut Value, overlay: Value) {
         (base, overlay) => *base = overlay,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::NetworkRoutePreference;
-
-    #[test]
-    fn merge_fills_missing_fields_from_defaults() {
-        let merged =
-            merge_settings(r#"{"theme":"dark","preferred_apps":{"ssh":"Windows Terminal"}}"#)
-                .expect("merge settings");
-        let defaults = AppSettings::default();
-        assert_eq!(merged.theme, "dark");
-        assert_eq!(
-            merged.preferred_apps.ssh.as_deref(),
-            Some("Windows Terminal")
-        );
-        assert!(merged.preferred_apps.rdp.is_none());
-        assert_eq!(merged.global_hotkey, defaults.global_hotkey);
-        assert_eq!(merged.preferred_route, NetworkRoutePreference::Auto);
-        assert!(merged.tailscale_cli_enabled);
-        assert!(merged.minimize_to_tray);
-    }
-}

@@ -1,6 +1,4 @@
 mod commands;
-#[cfg(test)]
-mod headless_tests;
 mod hotkey;
 pub mod smoke;
 pub mod state;
@@ -147,14 +145,4 @@ fn apply_startup_autostart(app: &tauri::AppHandle, enabled: bool) {
     } else {
         manager.disable()
     };
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn ping_reports_versions() {
-        let response = super::commands::ping();
-        assert_eq!(response.app_version, env!("CARGO_PKG_VERSION"));
-        assert_eq!(response.core_version, farhop_core::core_version());
-    }
 }
