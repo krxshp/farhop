@@ -2,6 +2,7 @@ mod commands;
 #[cfg(test)]
 mod headless_tests;
 mod hotkey;
+pub mod smoke;
 pub mod state;
 pub mod tray;
 mod windows;
@@ -62,31 +63,43 @@ pub fn run() {
                 tray::setup_tray(app.handle(), &managed).map_err(std::io::Error::other)?;
             }
 
+            if smoke::smoke_test_enabled() {
+                smoke::hide_windows_for_smoke(app.handle());
+            }
+
             if let Some(managed) = app.try_state::<AppState>() {
-                hotkey::register_hotkey(app.handle(), &settings.global_hotkey);
-                apply_startup_autostart(app.handle(), settings.launch_at_login);
-                let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Some(state) = handle.try_state::<AppState>() {
-                        let _ = state.refresh_all().await;
-                        let _ = tray::rebuild_tray_menu(&handle, &state);
-                        tray::emit_inventory_events(&handle, &state);
-                    }
-                });
+                if !smoke::smoke_test_enabled() {
+                    hotkey::register_hotkey(app.handle(), &settings.global_hotkey);
+                    apply_startup_autostart(app.handle(), settings.launch_at_login);
+                }
+                if !smoke::smoke_test_enabled() {
+                    let handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Some(state) = handle.try_state::<AppState>() {
+                            let _ = state.refresh_all().await;
+                            let _ = tray::rebuild_tray_menu(&handle, &state);
+                            tray::emit_inventory_events(&handle, &state);
+                        }
+                    });
+                }
                 let _ = managed;
             }
 
-            let refresh_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                loop {
-                    tokio::time::sleep(Duration::from_secs(30)).await;
-                    if let Some(state) = refresh_handle.try_state::<AppState>() {
-                        let _ = state.refresh_all().await;
-                        let _ = tray::rebuild_tray_menu(&refresh_handle, &state);
-                        tray::emit_inventory_events(&refresh_handle, &state);
+            if !smoke::smoke_test_enabled() {
+                let refresh_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        if let Some(state) = refresh_handle.try_state::<AppState>() {
+                            let _ = state.refresh_all().await;
+                            let _ = tray::rebuild_tray_menu(&refresh_handle, &state);
+                            tray::emit_inventory_events(&refresh_handle, &state);
+                        }
                     }
-                }
-            });
+                });
+            } else {
+                smoke::spawn_smoke_exit(app.handle().clone());
+            }
 
             Ok(())
         })
