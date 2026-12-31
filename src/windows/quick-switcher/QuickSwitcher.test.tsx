@@ -274,6 +274,148 @@ describe("QuickSwitcher", () => {
     });
   });
 
+  it("copies an SSH command for a chosen merged-machine address", async () => {
+    await upsertDevice({
+      id: "dev-lab-jump",
+      nickname: "lab-jump",
+      display_name: "lab-jump",
+      os_hint: "linux",
+      default_protocol: "ssh",
+      pinned: false,
+      hidden: false,
+      mac_address: null,
+      wol_broadcast: null,
+      notes: null,
+      endpoints: [
+        {
+          id: "dev-lab-jump-ssh",
+          device_id: "dev-lab-jump",
+          protocol: "ssh",
+          host: "100.64.0.10",
+          port: 22,
+          username: "demo",
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: "lab-jump",
+          source: "ssh_config",
+          source_key: "lab-jump",
+          is_primary: true,
+        },
+        {
+          id: "dev-lab-jump-lan",
+          device_id: "dev-lab-jump",
+          protocol: "ssh",
+          host: "192.0.2.10",
+          port: 22,
+          username: "demo",
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: "lab-jump",
+          source: "mdns",
+          source_key: "lab-jump.local",
+          is_primary: false,
+        },
+      ],
+      tags: ["lab"],
+      online_status: "online",
+      ip_addresses: ["100.64.0.10", "192.0.2.10"],
+      created_at: 1,
+      updated_at: 1,
+    });
+    dispatchMockAppEvent("farhop://devices-updated", await listDevices());
+
+    const input = await renderSwitcher();
+    fireEvent.change(input, { target: { value: "lab-jump" } });
+    expect(await screen.findByText("lab-jump")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "k", ctrlKey: true });
+    expect(await screen.findByText("Copy 100.64.0.10")).toBeInTheDocument();
+    expect(screen.getByText("Copy 192.0.2.10")).toBeInTheDocument();
+    expect(screen.getByText("Copy SSH Command")).toBeInTheDocument();
+    expect(screen.getByText("Copy SSH 100.64.0.10")).toBeInTheDocument();
+    expect(screen.getByText("Copy SSH 192.0.2.10")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Copy SSH Command"));
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+        "ssh demo@lab-jump",
+      );
+    });
+    expect(await screen.findByTestId("switcher-toast")).toHaveTextContent(
+      "SSH command copied",
+    );
+
+    fireEvent.click(screen.getByText("Copy SSH 192.0.2.10"));
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+        "ssh demo@192.0.2.10",
+      );
+    });
+
+    fireEvent.click(screen.getByText("Copy SSH 100.64.0.10"));
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+        "ssh demo@100.64.0.10",
+      );
+    });
+  });
+
+  it("keeps alias SSH copy when a machine has one address", async () => {
+    await upsertDevice({
+      id: "dev-lab-jump",
+      nickname: "lab-jump",
+      display_name: "lab-jump",
+      os_hint: "linux",
+      default_protocol: "ssh",
+      pinned: false,
+      hidden: false,
+      mac_address: null,
+      wol_broadcast: null,
+      notes: null,
+      endpoints: [
+        {
+          id: "dev-lab-jump-ssh",
+          device_id: "dev-lab-jump",
+          protocol: "ssh",
+          host: "192.0.2.10",
+          port: 22,
+          username: "demo",
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: "lab-jump",
+          source: "ssh_config",
+          source_key: "lab-jump",
+          is_primary: true,
+        },
+      ],
+      tags: ["lab"],
+      online_status: "online",
+      ip_addresses: ["192.0.2.10"],
+      created_at: 1,
+      updated_at: 1,
+    });
+    dispatchMockAppEvent("farhop://devices-updated", await listDevices());
+
+    const input = await renderSwitcher();
+    fireEvent.change(input, { target: { value: "lab-jump" } });
+    expect(await screen.findByText("lab-jump")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "k", ctrlKey: true });
+    expect(await screen.findByText("Copy SSH Command")).toBeInTheDocument();
+    expect(screen.queryByText("Copy SSH 192.0.2.10")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Copy SSH Command"));
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+        "ssh demo@lab-jump",
+      );
+    });
+  });
+
   it("sends Wake-on-LAN when a MAC address is present", async () => {
     const devices = await listDevices();
     const workstation = devices.find((item) => item.id === "dev-workstation");
