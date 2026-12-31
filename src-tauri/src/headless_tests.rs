@@ -905,7 +905,7 @@ fn copy_ssh_returns_none_when_machine_has_no_ssh_endpoint() {
 
     let vnc = {
         let mut machine = sample_device("dev-mac-studio", "mac-studio", "192.0.2.25", false);
-        machine.os_hint = Some(OsHint::Macos);
+        machine.os_hint = Some(OsHint::MacOs);
         machine.default_protocol = Protocol::Vnc;
         machine.mac_address = None;
         machine.endpoints[0].id = "dev-mac-studio-vnc".to_string();
