@@ -319,6 +319,37 @@ fn empty_token_is_treated_as_missing() {
 }
 
 #[test]
+fn boxed_dyn_http_client_is_accepted_by_discovery() {
+    let store = store_with_token();
+    let client: Box<dyn TailscaleApiHttpClient> = Box::new(ok_client(
+        r#"{
+          "devices": [
+            {
+              "id": "2001",
+              "nodeId": "nLabJump01CNTRL",
+              "hostname": "lab-jump",
+              "name": "lab-jump.example.ts.net",
+              "os": "linux",
+              "addresses": ["192.0.2.10"],
+              "connectedToControl": true,
+              "authorized": true
+            }
+          ]
+        }"#,
+    ));
+    let (records, status) = discover_tailscale_api(&enabled_config(), &store, client.as_ref());
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].hostname.as_deref(), Some("lab-jump"));
+    assert!(records[0]
+        .ip_addresses
+        .iter()
+        .any(|address| address == "192.0.2.10"));
+    assert!(status.available);
+    assert!(status.enabled);
+    assert_eq!(status.device_count, 1);
+}
+
+#[test]
 fn successful_discovery_uses_default_tailnet_and_hides_mobile() {
     let store = store_with_token();
     let client = ok_client(sample_devices_json());
