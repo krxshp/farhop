@@ -18,11 +18,13 @@ export type DeviceListProps = {
   query: string;
   sort: SortMode;
   selectedId: string | null;
+  selectedRecentId: string | null;
   showOnboarding: boolean;
   searchRef: RefObject<HTMLInputElement | null>;
   onQueryChange: (query: string) => void;
   onSortChange: (sort: SortMode) => void;
   onSelectDevice: (deviceId: string) => void;
+  onSelectRecent: (recentId: string) => void;
   onConnectDevice: (device: Device) => void;
   onAddDevice: () => void;
   onLaunchRecent: (recent: RecentLaunch) => void;
@@ -40,11 +42,13 @@ export default function DeviceList({
   query,
   sort,
   selectedId,
+  selectedRecentId,
   showOnboarding,
   searchRef,
   onQueryChange,
   onSortChange,
   onSelectDevice,
+  onSelectRecent,
   onConnectDevice,
   onAddDevice,
   onLaunchRecent,
@@ -106,6 +110,7 @@ export default function DeviceList({
             role="listbox"
             aria-label="Recent launches"
             className="space-y-2"
+            tabIndex={0}
             data-testid="recents-list"
           >
             {visibleRecents.length === 0 ? (
@@ -115,44 +120,62 @@ export default function DeviceList({
                   : "No matching recents."}
               </li>
             ) : (
-              visibleRecents.map((recent) => (
-                <li
-                  key={recent.id}
-                  role="option"
-                  aria-selected={recent.device_id === selectedId}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-3 dark:border-white/10"
-                >
-                  <div>
-                    <p className="text-sm font-medium">{recent.label}</p>
-                    <p className="text-xs text-slate-500">
-                      {protocolLabel(recent.protocol)}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className="rounded-md bg-teal-500 px-3 py-1 text-sm font-semibold text-slate-950"
-                      onClick={() => onLaunchRecent(recent)}
-                    >
-                      Connect
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded-md border border-slate-300 px-3 py-1 text-sm dark:border-slate-600"
-                      onClick={() => onSaveRecent(recent)}
-                    >
-                      Save as Device
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded-md px-3 py-1 text-sm text-rose-600 dark:text-rose-300"
-                      onClick={() => onRemoveRecent(recent.id)}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </li>
-              ))
+              visibleRecents.map((recent) => {
+                const selected = recent.id === selectedRecentId;
+                return (
+                  <li
+                    key={recent.id}
+                    id={`recent-option-${recent.id}`}
+                    role="option"
+                    aria-selected={selected}
+                    className={`flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-3 ${
+                      selected
+                        ? "border-teal-500 bg-teal-50 dark:bg-teal-500/10"
+                        : "border-slate-200 hover:bg-slate-50 dark:border-white/10 dark:hover:bg-white/5"
+                    }`}
+                    onClick={() => onSelectRecent(recent.id)}
+                  >
+                    <div>
+                      <p className="text-sm font-medium">{recent.label}</p>
+                      <p className="text-xs text-slate-500">
+                        {protocolLabel(recent.protocol)}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="rounded-md bg-teal-500 px-3 py-1 text-sm font-semibold text-slate-950"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onLaunchRecent(recent);
+                        }}
+                      >
+                        Connect
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-md border border-slate-300 px-3 py-1 text-sm dark:border-slate-600"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onSaveRecent(recent);
+                        }}
+                      >
+                        Save as Device
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-md px-3 py-1 text-sm text-rose-600 dark:text-rose-300"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onRemoveRecent(recent.id);
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </li>
+                );
+              })
             )}
           </ul>
         ) : (
