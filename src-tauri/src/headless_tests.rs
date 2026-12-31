@@ -758,6 +758,65 @@ async fn wait_and_connect_uses_launch_port_when_status_checks_are_off() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+fn merged_address_device() -> Device {
+    let mut device = sample_device("dev-merged", "lab-box", "100.64.0.10", false);
+    device.ip_addresses = vec!["100.64.0.10".to_string(), "192.0.2.10".to_string()];
+    device.endpoints[0].ssh_alias = Some("lab-box".to_string());
+    device.endpoints[0].source = DeviceSource::Tailscale;
+    device.endpoints.push(DeviceEndpoint {
+        id: "dev-merged-ssh-lan".to_string(),
+        device_id: "dev-merged".to_string(),
+        protocol: Protocol::Ssh,
+        host: Some("192.0.2.10".to_string()),
+        port: Some(22),
+        username: Some("demo".to_string()),
+        rdp_file_path: None,
+        rustdesk_id: None,
+        anydesk_id: None,
+        custom_url: None,
+        ssh_alias: None,
+        source: DeviceSource::Mdns,
+        source_key: Some("lab-box.local".to_string()),
+        is_primary: false,
+    });
+    device
+}
+
+#[test]
+fn copy_ssh_and_probe_honor_selected_synthetic_address() {
+    let (state, dir) = temp_state();
+    let device = merged_address_device();
+    save_and_rebuild(&state, &device);
+
+    let default_copy = state
+        .copy_ssh_command(&device.id, None)
+        .unwrap()
+        .expect("default ssh command");
+    assert_eq!(default_copy, "ssh demo@lab-box");
+
+    let lan_copy = state
+        .copy_ssh_command(&device.id, Some("192.0.2.10"))
+        .unwrap()
+        .expect("lan ssh command");
+    assert_eq!(lan_copy, "ssh demo@192.0.2.10");
+
+    let tailscale_copy = state
+        .copy_ssh_command(&device.id, Some("100.64.0.10"))
+        .unwrap()
+        .expect("tailscale ssh command");
+    assert_eq!(tailscale_copy, "ssh demo@100.64.0.10");
+
+    let preferred = state
+        .probe_host_for_device(&device, None)
+        .expect("preferred probe host");
+    assert_eq!(preferred, "100.64.0.10");
+    let selected = state
+        .probe_host_for_device(&device, Some("192.0.2.10"))
+        .expect("selected probe host");
+    assert_eq!(selected, "192.0.2.10");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[tokio::test]
 async fn wait_and_connect_times_out_when_synthetic_host_stays_unreachable() {
     let (state, dir) = temp_state();
