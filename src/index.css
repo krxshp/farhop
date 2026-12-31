@@ -8,6 +8,10 @@ body,
   min-height: 100%;
 }
 
+html {
+  color-scheme: light dark;
+}
+
 body {
   margin: 0;
 }

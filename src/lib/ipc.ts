@@ -393,9 +393,22 @@ export async function launchDirectQuery(
     if (found) {
       return launchDevice(found.id, protocolOverride ?? null, null);
     }
+    const protocol = protocolOverride ?? "ssh";
+    mockStore.recents = [
+      {
+        id: `recent-${Date.now()}`,
+        device_id: null,
+        label: query,
+        protocol,
+        target_key: `${protocol}:${query}`,
+        payload_json: "{}",
+        launched_at: Date.now(),
+      },
+      ...mockStore.recents,
+    ].slice(0, 50);
     return {
       kind: "command",
-      program: protocolOverride ?? "ssh",
+      program: protocol,
       args: [query],
       generated_rdp_file: null,
     };
