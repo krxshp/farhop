@@ -1,5 +1,6 @@
 //! OS-agnostic launch planning, atomic RDP cache writes, and OS launch adapters.
 
+use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,13 @@ use crate::protocols::{
 
 /// Default age after which unused cached `.rdp` files are pruned.
 pub const DEFAULT_RDP_CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// Hide any inherited console and detach from the parent process.
+pub const WINDOWS_CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Detach a console process from its parent console.
+pub const WINDOWS_DETACHED_PROCESS: u32 = 0x0000_0008;
+/// Allocate a new visible console for a console process.
+pub const WINDOWS_CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 
 /// Host operating system used when building a [`LaunchPlan`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,10 +184,78 @@ pub struct NativeOsLauncher;
 impl OsLauncher for NativeOsLauncher {
     fn execute(&self, plan: &LaunchPlan) -> Result<(), LaunchError> {
         match plan {
-            LaunchPlan::Command { program, args, .. } => spawn_detached(program, args),
+            LaunchPlan::Command { program, args, .. } => spawn_command(program, args),
             LaunchPlan::OpenUri { uri, app } => execute_open_uri(uri, app.as_deref()),
             LaunchPlan::OpenFile { path, app } => execute_open_file(path, app.as_deref()),
         }
+    }
+}
+
+/// How Farhop should spawn a Windows process for a launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsSpawnMode {
+    /// GUI clients keep detached, no-window process flags.
+    Detached,
+    /// Console SSH clients get a new visible console window.
+    VisibleConsole,
+}
+
+/// Returns the Windows spawn mode for a program name or path.
+pub fn windows_spawn_mode_for_program(program: &str) -> WindowsSpawnMode {
+    if is_windows_console_ssh_client(program) {
+        WindowsSpawnMode::VisibleConsole
+    } else {
+        WindowsSpawnMode::Detached
+    }
+}
+
+/// Returns the Windows spawn mode for a [`LaunchPlan`].
+pub fn windows_spawn_mode_for_plan(plan: &LaunchPlan) -> WindowsSpawnMode {
+    match plan {
+        LaunchPlan::Command { program, .. } => windows_spawn_mode_for_program(program),
+        LaunchPlan::OpenUri { .. } | LaunchPlan::OpenFile { .. } => WindowsSpawnMode::Detached,
+    }
+}
+
+/// Returns the `CreateProcess` flags for a Windows spawn mode.
+pub fn windows_creation_flags(mode: WindowsSpawnMode) -> u32 {
+    match mode {
+        WindowsSpawnMode::Detached => WINDOWS_CREATE_NO_WINDOW | WINDOWS_DETACHED_PROCESS,
+        WindowsSpawnMode::VisibleConsole => WINDOWS_CREATE_NEW_CONSOLE,
+    }
+}
+
+/// Finds Windows Terminal on `PATH`, then in the WindowsApps install path.
+pub fn find_windows_terminal() -> Option<String> {
+    let path = std::env::var_os("PATH");
+    let local_app_data = std::env::var_os("LOCALAPPDATA");
+    find_windows_terminal_in(path.as_deref(), local_app_data.as_deref().map(Path::new))
+}
+
+/// Testable Windows Terminal lookup using explicit PATH and Local AppData values.
+pub fn find_windows_terminal_in(
+    path_var: Option<&OsStr>,
+    local_app_data: Option<&Path>,
+) -> Option<String> {
+    if let Some(paths) = path_var {
+        for dir in std::env::split_paths(paths) {
+            for name in ["wt.exe", "wt"] {
+                let candidate = dir.join(name);
+                if program_file_exists(&candidate) {
+                    return Some(path_to_arg(&candidate));
+                }
+            }
+        }
+    }
+    let local_app_data = local_app_data?;
+    let candidate = local_app_data
+        .join("Microsoft")
+        .join("WindowsApps")
+        .join("wt.exe");
+    if program_file_exists(&candidate) {
+        Some(path_to_arg(&candidate))
+    } else {
+        None
     }
 }
 
@@ -570,7 +646,7 @@ fn plan_windows_ssh(
         let mut args = vec!["new-tab".to_string(), "--".to_string(), "ssh".to_string()];
         args.extend(ssh_args);
         return Ok(LaunchPlan::Command {
-            program: "wt.exe".to_string(),
+            program: find_windows_terminal().unwrap_or_else(|| "wt.exe".to_string()),
             args,
             generated_rdp_file: None,
         });
@@ -797,7 +873,42 @@ fn execute_open_file(path: &Path, app: Option<&str>) -> Result<(), LaunchError> 
     }
 }
 
+fn spawn_command(program: &str, args: &[String]) -> Result<(), LaunchError> {
+    #[cfg(windows)]
+    {
+        spawn_with_windows_mode(program, args, windows_spawn_mode_for_program(program))
+    }
+    #[cfg(not(windows))]
+    {
+        spawn_detached(program, args)
+    }
+}
+
 fn spawn_detached(program: &str, args: &[String]) -> Result<(), LaunchError> {
+    spawn_with_stdio(program, args, true, None)
+}
+
+#[cfg(windows)]
+fn spawn_with_windows_mode(
+    program: &str,
+    args: &[String],
+    mode: WindowsSpawnMode,
+) -> Result<(), LaunchError> {
+    let hide_stdio = matches!(mode, WindowsSpawnMode::Detached);
+    spawn_with_stdio(
+        program,
+        args,
+        hide_stdio,
+        Some(windows_creation_flags(mode)),
+    )
+}
+
+fn spawn_with_stdio(
+    program: &str,
+    args: &[String],
+    hide_stdio: bool,
+    windows_flags: Option<u32>,
+) -> Result<(), LaunchError> {
     if program.trim().is_empty() || has_control_char(program) {
         return Err(LaunchError::MissingProgram);
     }
@@ -807,17 +918,25 @@ fn spawn_detached(program: &str, args: &[String]) -> Result<(), LaunchError> {
         ));
     }
     let mut command = Command::new(program);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    command.args(args);
+    if hide_stdio {
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        command.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+        if let Some(flags) = windows_flags {
+            command.creation_flags(flags);
+        } else {
+            command.creation_flags(windows_creation_flags(WindowsSpawnMode::Detached));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = windows_flags;
     }
     command
         .spawn()
@@ -836,17 +955,25 @@ fn validated_preferred_app(value: Option<&str>) -> Result<Option<String>, Launch
 }
 
 fn windows_terminal_available() -> bool {
-    path_has_program("wt.exe") || path_has_program("wt")
+    find_windows_terminal().is_some()
 }
 
-fn path_has_program(name: &str) -> bool {
-    let Some(paths) = std::env::var_os("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&paths).any(|dir| {
-        let candidate = dir.join(name);
-        candidate.is_file()
-    })
+fn is_windows_console_ssh_client(program: &str) -> bool {
+    let file_name = program_file_name(program).to_ascii_lowercase();
+    let stem = file_name.strip_suffix(".exe").unwrap_or(&file_name);
+    stem == "ssh" || stem == "plink"
+}
+
+fn program_file_name(program: &str) -> &str {
+    program
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(program)
+}
+
+fn program_file_exists(path: &Path) -> bool {
+    path.is_file() || path.exists()
 }
 
 fn slugify_label(label: &str) -> String {
