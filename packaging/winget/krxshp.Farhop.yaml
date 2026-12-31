@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
+
+# Draft Winget version manifest for krxshp.Farhop.
+# Do not submit this file to microsoft/winget-pkgs until Krish approves
+# and publishes the v0.1.0 GitHub Release.
+
+PackageIdentifier: krxshp.Farhop
+PackageVersion: 0.1.0
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0
