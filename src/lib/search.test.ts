@@ -257,6 +257,42 @@ describe("rankDevices", () => {
     expect(queryMatchesHiddenDeviceName(devices, "hidden-peer")).toBe(true);
     expect(queryIsDirectAddressOrUrl("hidden-peer")).toBe(false);
   });
+
+  it("treats a hidden machine SSH alias as a hidden name", () => {
+    const devices = [
+      makeDevice("visible", { nickname: "workstation" }),
+      makeDevice("dev-hidden-peer", {
+        nickname: "hidden-peer",
+        display_name: "hidden-peer",
+        hidden: true,
+        ip_addresses: ["192.0.2.10"],
+        endpoints: [
+          endpoint("dev-hidden-peer", "ssh", {
+            host: "192.0.2.10",
+            ssh_alias: "hidden-peer-ssh",
+          }),
+        ],
+      }),
+      makeDevice("dev-lab-jump", {
+        nickname: "jump-box",
+        display_name: "Jump Box",
+        endpoints: [
+          endpoint("dev-lab-jump", "ssh", {
+            host: "192.0.2.20",
+            ssh_alias: "lab-jump",
+          }),
+        ],
+      }),
+    ];
+    expect(rankDevices(devices, "hidden-peer-ssh")).toEqual([]);
+    expect(queryMatchesHiddenDeviceName(devices, "hidden-peer-ssh")).toBe(true);
+    expect(queryIsDirectAddressOrUrl("hidden-peer-ssh")).toBe(false);
+    expect(queryMatchesHiddenDeviceName(devices, "hidden-peer")).toBe(true);
+    expect(
+      rankDevices(devices, "lab-jump").map((item) => item.device.id),
+    ).toEqual(["dev-lab-jump"]);
+    expect(queryIsDirectAddressOrUrl("192.0.2.10")).toBe(true);
+  });
 });
 
 describe("parseDirectConnectPreview", () => {

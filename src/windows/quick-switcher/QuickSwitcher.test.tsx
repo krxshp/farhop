@@ -600,6 +600,18 @@ describe("QuickSwitcher", () => {
     ]);
     expect(afterName.recents[0]?.label).toBe("workstation");
 
+    fireEvent.change(input, { target: { value: "hidden-peer-ssh" } });
+    expect(screen.queryByText("hidden-peer")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Connect to hidden-peer-ssh"),
+    ).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+    const afterAlias = await getSnapshot();
+    expect(afterAlias.recents.map((item) => item.device_id)).toEqual([
+      "dev-workstation",
+    ]);
+    expect(afterAlias.recents[0]?.label).toBe("workstation");
+
     fireEvent.change(input, { target: { value: "192.0.2.10" } });
     expect(
       await screen.findByText("Connect to 192.0.2.10"),
@@ -610,6 +622,54 @@ describe("QuickSwitcher", () => {
       const snapshot = await getSnapshot();
       expect(snapshot.recents[0]?.device_id).toBeNull();
       expect(snapshot.recents[0]?.label).toBe("192.0.2.10");
+    });
+  });
+
+  it("launches a visible machine from an SSH alias query", async () => {
+    await upsertDevice({
+      id: "dev-lab-jump",
+      nickname: "jump-box",
+      display_name: "Jump Box",
+      os_hint: "linux",
+      default_protocol: "ssh",
+      pinned: false,
+      hidden: false,
+      mac_address: null,
+      wol_broadcast: null,
+      notes: null,
+      endpoints: [
+        {
+          id: "dev-lab-jump-ssh",
+          device_id: "dev-lab-jump",
+          protocol: "ssh",
+          host: "192.0.2.20",
+          port: 22,
+          username: "demo",
+          rdp_file_path: null,
+          rustdesk_id: null,
+          anydesk_id: null,
+          custom_url: null,
+          ssh_alias: "lab-jump",
+          source: "ssh_config",
+          source_key: "lab-jump",
+          is_primary: true,
+        },
+      ],
+      tags: ["lab"],
+      online_status: "unknown",
+      ip_addresses: ["192.0.2.20"],
+      created_at: 1,
+      updated_at: 1,
+    });
+    dispatchMockAppEvent("farhop://devices-updated", await listDevices());
+
+    const input = await renderSwitcher();
+    fireEvent.change(input, { target: { value: "lab-jump" } });
+    expect(await screen.findByText("jump-box")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(async () => {
+      const snapshot = await getSnapshot();
+      expect(snapshot.recents[0]?.device_id).toBe("dev-lab-jump");
     });
   });
 

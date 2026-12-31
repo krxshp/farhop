@@ -683,6 +683,21 @@ fn decode_uri_component(value: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// OpenSSH default port. Farhop leaves this omitted so aliases keep SSH config.
+pub const DEFAULT_SSH_PORT: u16 = 22;
+
+/// Returns a port only when launch or copy should pass it to OpenSSH.
+///
+/// Default port 22 stays omitted so `ssh lab-jump` can keep Host, User,
+/// IdentityFile, ProxyJump, and Port from SSH config. A custom port such as
+/// 2222 is still returned.
+pub fn ssh_port_for_cli(port: Option<u16>) -> Option<u16> {
+    match port {
+        Some(DEFAULT_SSH_PORT) | None => None,
+        other => other,
+    }
+}
+
 /// Builds an `ssh://` URL. Usernames are percent-encoded.
 pub fn build_ssh_url(
     host: &str,
@@ -706,7 +721,7 @@ pub fn build_ssh_url(
     }
     Ok(format!(
         "ssh://{auth}{}",
-        format_host_for_authority(&parsed_host, effective_port)
+        format_host_for_authority(&parsed_host, ssh_port_for_cli(effective_port))
     ))
 }
 
@@ -749,7 +764,7 @@ pub fn build_ssh_command(
         Some(user) => format!("{user}@{parsed_host}"),
         None => parsed_host,
     };
-    Ok(match effective_port {
+    Ok(match ssh_port_for_cli(effective_port) {
         Some(port) => format!("ssh -p {port} {target}"),
         None => format!("ssh {target}"),
     })

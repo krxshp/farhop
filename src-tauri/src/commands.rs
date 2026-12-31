@@ -218,6 +218,7 @@ pub fn launch_device(
     )?;
     let _ = windows::hide_quick_switcher(&app);
     tray::rebuild_tray_menu(&app, &state)?;
+    tray::emit_inventory_events(&app, &state);
     Ok(plan)
 }
 
@@ -230,6 +231,7 @@ pub fn launch_recent(
     let plan = state.launch_recent(&recent_id)?;
     let _ = windows::hide_quick_switcher(&app);
     tray::rebuild_tray_menu(&app, &state)?;
+    tray::emit_inventory_events(&app, &state);
     Ok(plan)
 }
 
@@ -243,6 +245,7 @@ pub fn launch_direct_query(
     let plan = state.launch_direct_query(&query, protocol_override.as_deref())?;
     let _ = windows::hide_quick_switcher(&app);
     tray::rebuild_tray_menu(&app, &state)?;
+    tray::emit_inventory_events(&app, &state);
     Ok(plan)
 }
 

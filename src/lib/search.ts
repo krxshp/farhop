@@ -267,6 +267,11 @@ function deviceExactNames(device: Device): string[] {
   if (device.nickname?.trim()) {
     names.push(device.nickname);
   }
+  for (const endpoint of device.endpoints) {
+    if (endpoint.ssh_alias?.trim()) {
+      names.push(endpoint.ssh_alias);
+    }
+  }
   return names;
 }
 

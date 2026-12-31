@@ -11,8 +11,12 @@ Long-lived branches are `main`, `beta`, and `dev`.
 - `beta` is the pre-release branch. It includes the test suite.
 - `dev` is the development branch. It includes the test suite.
 
-Open product pull requests against `main`. Put new or updated tests in a
-separate pull request against `dev`. Do not merge `main` into `dev` after
+Feature branches start from `dev` and open pull requests into `dev`.
+`dev` is promoted to `beta` by pull request, and `beta` is
+promoted to `main` by pull request. `main`, `beta`, and `dev` are
+protected, so changes land through pull requests.
+
+Put new or updated tests in a pull request against `dev`. Do not merge `main` into `dev` after
 this split, because that would delete the tests. Cherry-pick product
 commits onto `dev` instead.
 
@@ -95,7 +99,7 @@ screenshots.
 2. Link the issue with `Closes #N` in the pull request body.
 3. Keep `crates/farhop-core` UI-free. Desktop shell code belongs in
    `src-tauri`. React UI belongs in `src`.
-4. Product changes go to `main`. Matching tests go to `dev`.
+4. Changes go to `dev` first, then move to `beta` and `main`.
 5. Do not add telemetry, remote password storage, or shell-built command
    strings.
 6. Do not use em dashes or en dashes in docs, commits, or pull requests.

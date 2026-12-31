@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as ipc from "../lib/ipc";
-import { listDevices, resetMockBackend } from "../lib/ipc";
+import {
+  getSettings,
+  listDevices,
+  resetMockBackend,
+  saveSettings,
+} from "../lib/ipc";
 import type { Device } from "../lib/types";
 import DeviceActionsBar from "./DeviceActionsBar";
 
@@ -9,6 +14,11 @@ afterEach(() => {
   resetMockBackend();
   vi.restoreAllMocks();
 });
+
+async function enablePortProbing() {
+  const settings = await getSettings();
+  await saveSettings({ ...settings, port_probing_enabled: true });
+}
 
 function wolDevice(base: Device): Device {
   return {
@@ -87,6 +97,7 @@ describe("DeviceActionsBar", () => {
         host: "100.64.0.10",
       })),
     };
+    await enablePortProbing();
     const copy = vi.spyOn(ipc, "copySshCommand");
     const probe = vi.spyOn(ipc, "probeDevicePorts");
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -94,7 +105,9 @@ describe("DeviceActionsBar", () => {
     render(<DeviceActionsBar device={device} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Copy SSH Command" }));
-    fireEvent.click(screen.getByRole("button", { name: "Detect Ports" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Detect Ports" }),
+    );
     await waitFor(() => {
       expect(copy).toHaveBeenCalledWith(device.id, null);
       expect(probe).toHaveBeenCalledWith(device.id, null);
@@ -111,11 +124,14 @@ describe("DeviceActionsBar", () => {
         host: "100.64.0.10",
       })),
     };
+    await enablePortProbing();
     const probe = vi.spyOn(ipc, "probeDevicePorts");
     render(<DeviceActionsBar device={device} />);
 
     fireEvent.click(screen.getByRole("button", { name: "192.0.2.10" }));
-    fireEvent.click(screen.getByRole("button", { name: "Detect Ports" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Detect Ports" }),
+    );
     await waitFor(() => {
       expect(probe).toHaveBeenCalledWith(device.id, "192.0.2.10");
     });
@@ -248,11 +264,41 @@ describe("DeviceActionsBar", () => {
   });
 
   it("shows detected ports from a single-host probe", async () => {
+    await enablePortProbing();
     const devices = await listDevices();
-    const device = devices[2]!;
+    const device = {
+      ...devices[2]!,
+      ip_addresses: ["192.0.2.10"],
+    };
     render(<DeviceActionsBar device={device} />);
-    fireEvent.click(screen.getByRole("button", { name: "Detect Ports" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Detect Ports" }),
+    );
     expect(await screen.findByText("SSH on port 22")).toBeInTheDocument();
+  });
+
+  it("hides Detect Ports and does not scan when LAN port probing is off", async () => {
+    const devices = await listDevices();
+    const device = {
+      ...devices[2]!,
+      ip_addresses: ["192.0.2.10"],
+    };
+    const probe = vi.spyOn(ipc, "probeDevicePorts");
+    render(<DeviceActionsBar device={device} />);
+
+    expect(
+      screen.queryByRole("button", { name: "Detect Ports" }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "Detect Ports" }),
+      ).not.toBeInTheDocument();
+    });
+    expect(probe).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText("No remote ports were detected."),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Found \d+ open port/)).not.toBeInTheDocument();
   });
 
   it("toggles pin and fires save and edit callbacks", async () => {

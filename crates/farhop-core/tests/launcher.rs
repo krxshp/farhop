@@ -1214,3 +1214,97 @@ fn host_override_ssh_launch_keeps_discovered_username() {
         other => panic!("expected ssh launch plan, got {other:?}"),
     }
 }
+
+fn ssh_plan_passes_port(plan: &LaunchPlan, port: u16) -> bool {
+    let port_text = port.to_string();
+    match plan {
+        LaunchPlan::Command { args, .. } => args
+            .windows(2)
+            .any(|pair| pair[0] == "-p" && pair[1] == port_text),
+        LaunchPlan::OpenUri { uri, .. } => uri.contains(&format!(":{port}")),
+        LaunchPlan::OpenFile { .. } => false,
+    }
+}
+
+#[test]
+fn ssh_alias_launch_omits_default_port_and_keeps_custom_port() {
+    let cache = TempDir::new("ssh-default-port");
+    let mut alias_target = windows_ssh_lab_target();
+    alias_target.port = Some(22);
+
+    let linux_ssh = with_app(settings(), Protocol::Ssh, "gnome-terminal");
+    let default_plan = plan_for(
+        &alias_target,
+        None,
+        &linux_ssh,
+        TargetOs::Linux,
+        &cache.path,
+    );
+    let (_, default_args, _) = command_plan(&default_plan);
+    assert_eq!(
+        default_args,
+        &[
+            "--".to_string(),
+            "ssh".to_string(),
+            "alex@lab-jump".to_string()
+        ]
+    );
+    assert!(!ssh_plan_passes_port(&default_plan, 22));
+
+    let macos_plan = plan_for(
+        &alias_target,
+        None,
+        &settings(),
+        TargetOs::MacOs,
+        &cache.path,
+    );
+    assert_eq!(
+        macos_plan,
+        LaunchPlan::OpenUri {
+            uri: "ssh://alex@lab-jump".to_string(),
+            app: None,
+        }
+    );
+    assert!(!ssh_plan_passes_port(&macos_plan, 22));
+
+    alias_target.port = Some(2222);
+    let custom_plan = plan_for(
+        &alias_target,
+        None,
+        &linux_ssh,
+        TargetOs::Linux,
+        &cache.path,
+    );
+    let (_, custom_args, _) = command_plan(&custom_plan);
+    assert_eq!(
+        custom_args,
+        &[
+            "--".to_string(),
+            "ssh".to_string(),
+            "-p".to_string(),
+            "2222".to_string(),
+            "alex@lab-jump".to_string()
+        ]
+    );
+    assert!(ssh_plan_passes_port(&custom_plan, 2222));
+
+    alias_target.host = Some("192.0.2.10".to_string());
+    alias_target.ssh_alias = None;
+    alias_target.port = None;
+    let host_plan = plan_for(
+        &alias_target,
+        None,
+        &linux_ssh,
+        TargetOs::Linux,
+        &cache.path,
+    );
+    let (_, host_args, _) = command_plan(&host_plan);
+    assert_eq!(
+        host_args,
+        &[
+            "--".to_string(),
+            "ssh".to_string(),
+            "alex@192.0.2.10".to_string()
+        ]
+    );
+}
