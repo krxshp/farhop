@@ -8,7 +8,9 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dispatchMockAppEvent } from "../../lib/events";
 import {
+  getSettings,
   getSnapshot,
+  hasTailscaleApiToken,
   launchDevice,
   listDevices,
   resetMockBackend,
@@ -1501,6 +1503,41 @@ describe("MainWindow", () => {
     );
     await waitFor(() => {
       expect(launch).toHaveBeenCalledWith("dev-lab-jump", null, "192.0.2.10");
+    });
+  });
+
+  it("updates the visible machine list after saving or clearing a Tailscale API token", async () => {
+    await renderMainWindow();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByTestId("settings-view")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Optional Tailscale API"));
+    await waitFor(async () => {
+      expect((await getSettings()).tailscale_api_enabled).toBe(true);
+    });
+
+    fireEvent.change(screen.getByLabelText("Tailscale API token"), {
+      target: { value: "tskey-example-token" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Token" }));
+    await waitFor(async () => {
+      expect(await hasTailscaleApiToken()).toBe(true);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to Machines" }));
+    expect(await screen.findByText("lab-jump")).toBeInTheDocument();
+    expect(screen.getByText("demo@192.0.2.10")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByTestId("settings-view")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear Token" }));
+    await waitFor(async () => {
+      expect(await hasTailscaleApiToken()).toBe(false);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to Machines" }));
+    await waitFor(() => {
+      expect(screen.queryByText("lab-jump")).not.toBeInTheDocument();
     });
   });
 });
