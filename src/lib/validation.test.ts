@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Device, RecentLaunch } from "./types";
 import {
   customUrlHasEmbeddedSecretWarning,
+  deviceCanCopySsh,
   isValidHost,
   isValidIpv4,
   isValidIpv6,
@@ -733,5 +734,67 @@ describe("save as device seeding", () => {
     expect(draft.endpoints[0]?.username).toBe("alex");
     expect(JSON.stringify(draft)).not.toMatch(/password/i);
     expect(JSON.stringify(draft)).not.toContain("01000000");
+  });
+});
+
+describe("deviceCanCopySsh", () => {
+  it("allows Copy SSH when the machine has an SSH alias or host", () => {
+    expect(deviceCanCopySsh(sampleDevice)).toBe(true);
+    expect(
+      deviceCanCopySsh({
+        ...sampleDevice,
+        endpoints: sampleDevice.endpoints.map((endpoint) => ({
+          ...endpoint,
+          ssh_alias: null,
+          host: "192.0.2.10",
+        })),
+      }),
+    ).toBe(true);
+  });
+
+  it("rejects Copy SSH when the machine has no SSH endpoint", () => {
+    const rdpOnly: Device = {
+      ...sampleDevice,
+      id: "dev-workstation",
+      nickname: "workstation",
+      display_name: "workstation",
+      os_hint: "windows",
+      default_protocol: "rdp",
+      endpoints: [
+        {
+          ...sampleDevice.endpoints[0]!,
+          id: "dev-workstation-rdp",
+          device_id: "dev-workstation",
+          protocol: "rdp",
+          host: "100.64.0.10",
+          port: 3389,
+          username: null,
+          ssh_alias: null,
+        },
+      ],
+      ip_addresses: ["100.64.0.10", "192.0.2.10"],
+    };
+    expect(deviceCanCopySsh(rdpOnly)).toBe(false);
+
+    const vncOnly: Device = {
+      ...rdpOnly,
+      id: "dev-mac-studio",
+      nickname: "mac-studio",
+      display_name: "mac-studio",
+      os_hint: "macos",
+      default_protocol: "vnc",
+      endpoints: [
+        {
+          ...rdpOnly.endpoints[0]!,
+          id: "dev-mac-studio-vnc",
+          device_id: "dev-mac-studio",
+          protocol: "vnc",
+          host: "192.0.2.25",
+          port: 5900,
+        },
+      ],
+      ip_addresses: ["192.0.2.25"],
+    };
+    expect(deviceCanCopySsh(vncOnly)).toBe(false);
   });
 });
