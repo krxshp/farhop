@@ -3,5 +3,17 @@
   "identifier": "default",
   "description": "Default capability for the main and quick-switcher windows.",
   "windows": ["main", "quick-switcher"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-unminimize",
+    "core:window:allow-set-focus",
+    "core:window:allow-is-visible",
+    "core:window:allow-center",
+    "core:window:allow-set-position",
+    "core:window:allow-current-monitor"
+  ]
 }

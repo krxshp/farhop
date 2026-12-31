@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ping, type PingResponse } from "./lib/ipc";
+import { hideQuickSwitcher, ping, type PingResponse } from "./lib/ipc";
 
 const TAGLINE = "Every machine you own, one hop away.";
 
@@ -19,6 +19,19 @@ export default function App() {
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
+
+  useEffect(() => {
+    if (view !== "quick") {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        void hideQuickSwitcher();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [view]);
 
   useEffect(() => {
     let cancelled = false;
