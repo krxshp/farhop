@@ -2,6 +2,7 @@ import type { Device, ProviderStatus, RecentLaunch } from "../../lib/types";
 import {
   collectTags,
   countOnline,
+  filterRecents,
   providerForSource,
   sourceCount,
   SOURCE_FILTERS,
@@ -11,6 +12,7 @@ import {
 export type SidebarProps = {
   devices: Device[];
   recents: RecentLaunch[];
+  query: string;
   providers: ProviderStatus[];
   view: SidebarView;
   showHidden: boolean;
@@ -49,6 +51,7 @@ function sourceDot(provider: ProviderStatus | undefined): string {
 export default function Sidebar({
   devices,
   recents,
+  query,
   providers,
   view,
   showHidden,
@@ -65,7 +68,7 @@ export default function Sidebar({
   const counts = countOnline(devices);
   const tags = collectTags(devices);
   const hiddenCount = devices.filter((device) => device.hidden).length;
-  const visibleRecents = recents.slice(0, 10);
+  const visibleRecents = filterRecents(recents, query).slice(0, 10);
 
   return (
     <nav
@@ -114,7 +117,11 @@ export default function Sidebar({
         {view.kind === "recents" ? (
           <div className="mt-3 space-y-2 px-1" data-testid="sidebar-recents">
             {visibleRecents.length === 0 ? (
-              <p className="px-2 text-xs text-slate-500">No recent launches.</p>
+              <p className="px-2 text-xs text-slate-500">
+                {recents.length === 0 || !query.trim()
+                  ? "No recent launches."
+                  : "No matching recents."}
+              </p>
             ) : (
               visibleRecents.map((recent) => (
                 <div

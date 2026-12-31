@@ -8,7 +8,7 @@ import {
 import type { Device, RecentLaunch } from "../../lib/types";
 import OnboardingCard from "../../components/OnboardingCard";
 import { OsIcon, PinIcon, ProtocolIcon } from "../quick-switcher/icons";
-import type { SortMode } from "./filters";
+import { filterRecents, type SortMode } from "./filters";
 import { StatusDot } from "./StatusDot";
 
 export type DeviceListProps = {
@@ -54,6 +54,9 @@ export default function DeviceList({
   onDismissOnboarding,
   onOpenSettings,
 }: DeviceListProps) {
+  const visibleRecents = recentsView ? filterRecents(recents, query) : recents;
+  const recentsQuery = query.trim();
+
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3 dark:border-white/10">
@@ -105,12 +108,14 @@ export default function DeviceList({
             className="space-y-2"
             data-testid="recents-list"
           >
-            {recents.length === 0 ? (
+            {visibleRecents.length === 0 ? (
               <li className="py-8 text-center text-sm text-slate-500">
-                No recent launches.
+                {recents.length === 0 || !recentsQuery
+                  ? "No recent launches."
+                  : "No matching recents."}
               </li>
             ) : (
-              recents.map((recent) => (
+              visibleRecents.map((recent) => (
                 <li
                   key={recent.id}
                   role="option"
