@@ -199,7 +199,7 @@ describe("save as device seeding", () => {
     expect(draft.mac_address).toBe("aa:bb:cc:dd:ee:ff");
   });
 
-  it("pre-fills a draft from a recent launch payload", () => {
+  it("seeds a VNC recent from the recorded label, protocol, and target", () => {
     const recent: RecentLaunch = {
       id: "recent-lab",
       device_id: null,
@@ -207,8 +207,10 @@ describe("save as device seeding", () => {
       protocol: "vnc",
       target_key: "vnc:192.0.2.25",
       payload_json: JSON.stringify({
-        host: "192.0.2.25",
-        port: 5900,
+        kind: "open_uri",
+        uri: "vnc://192.0.2.25",
+        app: null,
+        host: "should-not-use.example.test",
         username: "demo",
         os_hint: "macos",
       }),
@@ -217,8 +219,181 @@ describe("save as device seeding", () => {
     const draft = seedDraftFromRecent(recent);
     expect(draft.display_name).toBe("Studio Mac");
     expect(draft.default_protocol).toBe("vnc");
-    expect(draft.os_hint).toBe("macos");
+    expect(draft.os_hint).toBe("");
+    expect(draft.endpoints[0]?.protocol).toBe("vnc");
     expect(draft.endpoints[0]?.host).toBe("192.0.2.25");
-    expect(draft.endpoints[0]?.username).toBe("demo");
+    expect(draft.endpoints[0]?.username).toBe("");
+    expect(draft.ip_addresses).toEqual(["192.0.2.25"]);
+  });
+
+  it("seeds SSH, RDP, RustDesk, AnyDesk, and URL recents into the matching fields", () => {
+    const sshHost = seedDraftFromRecent({
+      id: "recent-ssh-host",
+      device_id: null,
+      label: "Lab SSH",
+      protocol: "ssh",
+      target_key: "ssh:192.0.2.10",
+      payload_json: JSON.stringify({
+        kind: "command",
+        program: "ssh",
+        args: ["192.0.2.10"],
+        generated_rdp_file: null,
+      }),
+      launched_at: 3,
+    });
+    expect(sshHost.display_name).toBe("Lab SSH");
+    expect(sshHost.default_protocol).toBe("ssh");
+    expect(sshHost.endpoints[0]?.host).toBe("192.0.2.10");
+    expect(sshHost.endpoints[0]?.ssh_alias).toBe("");
+
+    const sshAlias = seedDraftFromRecent({
+      id: "recent-ssh-alias",
+      device_id: null,
+      label: "Jump Box",
+      protocol: "ssh",
+      target_key: "ssh:lab_jump",
+      payload_json: JSON.stringify({
+        kind: "command",
+        program: "ssh",
+        args: ["lab_jump"],
+        generated_rdp_file: null,
+      }),
+      launched_at: 4,
+    });
+    expect(sshAlias.endpoints[0]?.ssh_alias).toBe("lab_jump");
+    expect(sshAlias.endpoints[0]?.host).toBe("");
+
+    const rdpHost = seedDraftFromRecent({
+      id: "recent-rdp-host",
+      device_id: null,
+      label: "Office PC",
+      protocol: "rdp",
+      target_key: "rdp:192.0.2.10",
+      payload_json: JSON.stringify({
+        kind: "command",
+        program: "mstsc.exe",
+        args: [
+          "C:\\Users\\demo\\AppData\\Local\\Farhop\\rdp-cache\\office-pc.rdp",
+        ],
+        generated_rdp_file:
+          "C:\\Users\\demo\\AppData\\Local\\Farhop\\rdp-cache\\office-pc.rdp",
+      }),
+      launched_at: 5,
+    });
+    expect(rdpHost.endpoints[0]?.host).toBe("192.0.2.10");
+    expect(rdpHost.endpoints[0]?.rdp_file_path).toBe("");
+
+    const rdpProfile = seedDraftFromRecent({
+      id: "recent-rdp-profile",
+      device_id: null,
+      label: "Lab Profile",
+      protocol: "rdp",
+      target_key: "rdp:C:\\Profiles\\lab-box.rdp",
+      payload_json: JSON.stringify({
+        kind: "open_file",
+        path: "C:\\Profiles\\lab-box.rdp",
+        app: "Windows App",
+      }),
+      launched_at: 6,
+    });
+    expect(rdpProfile.endpoints[0]?.rdp_file_path).toBe(
+      "C:\\Profiles\\lab-box.rdp",
+    );
+    expect(rdpProfile.endpoints[0]?.host).toBe("");
+
+    const rustdesk = seedDraftFromRecent({
+      id: "recent-rustdesk",
+      device_id: null,
+      label: "Media Box",
+      protocol: "rustdesk",
+      target_key: "rustdesk:123456789",
+      payload_json: JSON.stringify({
+        kind: "open_uri",
+        uri: "rustdesk://connection/new/123456789",
+        app: null,
+      }),
+      launched_at: 7,
+    });
+    expect(rustdesk.endpoints[0]?.rustdesk_id).toBe("123456789");
+    expect(rustdesk.endpoints[0]?.host).toBe("");
+
+    const anydesk = seedDraftFromRecent({
+      id: "recent-anydesk",
+      device_id: null,
+      label: "Render Node",
+      protocol: "anydesk",
+      target_key: "anydesk:123456789",
+      payload_json: JSON.stringify({
+        kind: "open_uri",
+        uri: "anydesk:123456789",
+        app: null,
+      }),
+      launched_at: 8,
+    });
+    expect(anydesk.endpoints[0]?.anydesk_id).toBe("123456789");
+    expect(anydesk.endpoints[0]?.host).toBe("");
+
+    const customUrl = seedDraftFromRecent({
+      id: "recent-url",
+      device_id: null,
+      label: "Lab Console",
+      protocol: "url",
+      target_key: "url:https://console.example.test/",
+      payload_json: JSON.stringify({
+        kind: "open_uri",
+        uri: "https://console.example.test/",
+        app: null,
+      }),
+      launched_at: 9,
+    });
+    expect(customUrl.endpoints[0]?.custom_url).toBe(
+      "https://console.example.test/",
+    );
+    expect(customUrl.endpoints[0]?.host).toBe("");
+  });
+
+  it("does not copy a generated RDP cache path into a saved device", () => {
+    const draft = seedDraftFromRecent({
+      id: "recent-rdp-cache",
+      device_id: null,
+      label: "Cache Path",
+      protocol: "rdp",
+      target_key:
+        "rdp:C:\\Users\\demo\\AppData\\Local\\Farhop\\rdp-cache\\office-pc.rdp",
+      payload_json: JSON.stringify({
+        kind: "command",
+        program: "mstsc.exe",
+        args: [
+          "C:\\Users\\demo\\AppData\\Local\\Farhop\\rdp-cache\\office-pc.rdp",
+        ],
+        generated_rdp_file:
+          "C:\\Users\\demo\\AppData\\Local\\Farhop\\rdp-cache\\office-pc.rdp",
+      }),
+      launched_at: 10,
+    });
+    expect(draft.endpoints[0]?.rdp_file_path).toBe("");
+    expect(draft.endpoints[0]?.host).toBe("");
+  });
+
+  it("keeps a custom URL that embeds credentials so the form can warn", () => {
+    const draft = seedDraftFromRecent({
+      id: "recent-url-secret",
+      device_id: null,
+      label: "Console",
+      protocol: "url",
+      target_key: "url:https://alex:secret@console.example.test/",
+      payload_json: JSON.stringify({
+        kind: "open_uri",
+        uri: "https://alex:secret@console.example.test/",
+        app: null,
+      }),
+      launched_at: 11,
+    });
+    expect(draft.endpoints[0]?.custom_url).toBe(
+      "https://alex:secret@console.example.test/",
+    );
+    expect(
+      customUrlHasEmbeddedSecretWarning(draft.endpoints[0]?.custom_url ?? ""),
+    ).toBe(true);
   });
 });
