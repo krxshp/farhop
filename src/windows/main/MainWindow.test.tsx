@@ -19,6 +19,12 @@ import { persistOnboardingDismissed } from "../../lib/onboarding";
 import type { Device } from "../../lib/types";
 import MainWindow from "./MainWindow";
 
+async function waitForDistinctRecentIds(): Promise<void> {
+  await new Promise((resolve) => {
+    setTimeout(resolve, 2);
+  });
+}
+
 function extraDevice(overrides: Partial<Device> & Pick<Device, "id">): Device {
   return {
     nickname: null,
@@ -386,6 +392,306 @@ describe("MainWindow", () => {
     fireEvent.change(search, { target: { value: "hidden-peer" } });
     expect(recentsList).toHaveTextContent("hidden-peer");
     expect(sidebarRecents).toHaveTextContent("hidden-peer");
+  });
+
+  it("moves through visible recents with arrows and relaunches with Enter", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "dev-lab-box",
+        nickname: "lab-box",
+        display_name: "lab-box",
+        default_protocol: "ssh",
+        ip_addresses: ["192.0.2.10"],
+        endpoints: [
+          {
+            id: "ep-lab-box-ssh",
+            device_id: "dev-lab-box",
+            protocol: "ssh",
+            host: "192.0.2.10",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "manual",
+            source_key: null,
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await upsertDevice(
+      extraDevice({
+        id: "dev-office-nas",
+        nickname: "office-nas",
+        display_name: "office-nas",
+        default_protocol: "rdp",
+        os_hint: "windows",
+        ip_addresses: ["192.0.2.20"],
+        endpoints: [
+          {
+            id: "ep-office-nas-rdp",
+            device_id: "dev-office-nas",
+            protocol: "rdp",
+            host: "192.0.2.20",
+            port: 3389,
+            username: null,
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "manual",
+            source_key: null,
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await launchDevice("dev-lab-box");
+    await waitForDistinctRecentIds();
+    await launchDevice("dev-office-nas");
+    const ipc = await import("../../lib/ipc");
+    const relaunch = vi.spyOn(ipc, "launchRecent");
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("button", { name: "Recents" }));
+    const recentsList = await screen.findByTestId("recents-list");
+    const shell = screen.getByTestId("main-window");
+    const labRecent = (await getSnapshot()).recents.find(
+      (item) => item.device_id === "dev-lab-box",
+    );
+    expect(labRecent?.target_key).toBe("ssh:192.0.2.10");
+
+    fireEvent.keyDown(shell, { key: "ArrowDown" });
+    expect(
+      within(recentsList).getByRole("option", { name: /office-nas/i }),
+    ).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.keyDown(shell, { key: "ArrowDown" });
+    expect(
+      within(recentsList).getByRole("option", { name: /lab-box/i }),
+    ).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.keyDown(shell, { key: "ArrowUp" });
+    expect(
+      within(recentsList).getByRole("option", { name: /office-nas/i }),
+    ).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.keyDown(shell, { key: "ArrowDown" });
+    fireEvent.keyDown(shell, { key: "Enter" });
+    await waitFor(() => {
+      expect(relaunch).toHaveBeenCalledWith(labRecent!.id);
+    });
+    await waitFor(async () => {
+      const snapshot = await getSnapshot();
+      expect(snapshot.recents[0]?.device_id).toBe("dev-lab-box");
+      expect(snapshot.recents[0]?.target_key).toBe("ssh:192.0.2.10");
+    });
+  });
+
+  it("keeps Recents arrows and Enter on the Search machines filter", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "dev-lab-box",
+        nickname: "lab-box",
+        display_name: "lab-box",
+        default_protocol: "ssh",
+        ip_addresses: ["192.0.2.10"],
+        endpoints: [
+          {
+            id: "ep-lab-box-ssh",
+            device_id: "dev-lab-box",
+            protocol: "ssh",
+            host: "192.0.2.10",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "manual",
+            source_key: null,
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await upsertDevice(
+      extraDevice({
+        id: "dev-office-nas",
+        nickname: "office-nas",
+        display_name: "office-nas",
+        default_protocol: "rdp",
+        os_hint: "windows",
+        ip_addresses: ["192.0.2.20"],
+        endpoints: [
+          {
+            id: "ep-office-nas-rdp",
+            device_id: "dev-office-nas",
+            protocol: "rdp",
+            host: "192.0.2.20",
+            port: 3389,
+            username: null,
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "manual",
+            source_key: null,
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await launchDevice("dev-lab-box");
+    await waitForDistinctRecentIds();
+    await launchDevice("dev-office-nas");
+    const ipc = await import("../../lib/ipc");
+    const relaunch = vi.spyOn(ipc, "launchRecent");
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("button", { name: "Recents" }));
+    const recentsList = await screen.findByTestId("recents-list");
+    const shell = screen.getByTestId("main-window");
+    const search = screen.getByRole("searchbox", { name: "Search machines" });
+    const labRecent = (await getSnapshot()).recents.find(
+      (item) => item.device_id === "dev-lab-box",
+    );
+
+    fireEvent.keyDown(shell, { key: "ArrowDown" });
+    expect(
+      within(recentsList).getByRole("option", { name: /office-nas/i }),
+    ).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.change(search, { target: { value: "lab-box" } });
+    expect(recentsList).toHaveTextContent("lab-box");
+    expect(recentsList).not.toHaveTextContent("office-nas");
+    expect(
+      within(recentsList).queryByRole("option", { name: /office-nas/i }),
+    ).not.toBeInTheDocument();
+
+    const before = await getSnapshot();
+    fireEvent.keyDown(shell, { key: "Enter" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(relaunch).not.toHaveBeenCalled();
+    expect((await getSnapshot()).recents[0]?.device_id).toBe(
+      before.recents[0]?.device_id,
+    );
+
+    fireEvent.keyDown(shell, { key: "ArrowDown" });
+    expect(
+      within(recentsList).getByRole("option", { name: /lab-box/i }),
+    ).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() => {
+      expect(relaunch).toHaveBeenCalledWith(labRecent!.id);
+    });
+  });
+
+  it("skips hidden recents with arrows unless Show hidden machines is on", async () => {
+    const { launchDirectQuery } = await import("../../lib/ipc");
+    await upsertDevice(
+      extraDevice({
+        id: "dev-lab-box",
+        nickname: "lab-box",
+        display_name: "lab-box",
+        default_protocol: "ssh",
+        ip_addresses: ["192.0.2.10"],
+        endpoints: [
+          {
+            id: "ep-lab-box-ssh",
+            device_id: "dev-lab-box",
+            protocol: "ssh",
+            host: "192.0.2.10",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "manual",
+            source_key: null,
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await upsertDevice(
+      extraDevice({
+        id: "dev-hidden-peer",
+        display_name: "hidden-peer",
+        nickname: "hidden-peer",
+        hidden: true,
+        ip_addresses: ["192.0.2.30"],
+        endpoints: [
+          {
+            id: "ep-hidden-peer-ssh",
+            device_id: "dev-hidden-peer",
+            protocol: "ssh",
+            host: "192.0.2.30",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "mdns",
+            source_key: "hidden-peer.local",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await launchDevice("dev-lab-box");
+    await waitForDistinctRecentIds();
+    await launchDevice("dev-hidden-peer", "ssh");
+    await waitForDistinctRecentIds();
+    await launchDirectQuery("192.0.2.10", "ssh");
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("button", { name: "Recents" }));
+    const recentsList = await screen.findByTestId("recents-list");
+    const shell = screen.getByTestId("main-window");
+    expect(recentsList).not.toHaveTextContent("hidden-peer");
+
+    fireEvent.keyDown(shell, { key: "ArrowDown" });
+    const firstVisible = within(recentsList)
+      .getAllByRole("option")
+      .find((item) => item.getAttribute("aria-selected") === "true");
+    expect(firstVisible).toBeTruthy();
+    expect(firstVisible).not.toHaveTextContent("hidden-peer");
+
+    fireEvent.keyDown(shell, { key: "ArrowDown" });
+    fireEvent.keyDown(shell, { key: "ArrowDown" });
+    fireEvent.keyDown(shell, { key: "ArrowDown" });
+    const afterWrap = within(recentsList)
+      .getAllByRole("option")
+      .find((item) => item.getAttribute("aria-selected") === "true");
+    expect(afterWrap).toBeTruthy();
+    expect(afterWrap).not.toHaveTextContent("hidden-peer");
+    expect(
+      within(recentsList).queryByRole("option", { name: /hidden-peer/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Show hidden machines" }),
+    );
+    expect(
+      await within(recentsList).findByRole("option", { name: /hidden-peer/i }),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(shell, { key: "ArrowUp" });
+    const selectedAfterShow = within(recentsList)
+      .getAllByRole("option")
+      .find((item) => item.getAttribute("aria-selected") === "true");
+    expect(selectedAfterShow).toBeTruthy();
   });
 
   it("filters with search and inspects addresses and endpoints", async () => {
