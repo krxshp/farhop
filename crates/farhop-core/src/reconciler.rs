@@ -648,7 +648,7 @@ fn endpoints_from_record(
                 EndpointDraft {
                     protocol: Protocol::Ssh,
                     host: host.or_else(|| record.hostname.clone()),
-                    port: record.ports.first().copied().or(Some(22)),
+                    port: record.ports.first().copied(),
                     username: record.username.clone(),
                     ssh_alias: Some(record.source_key.clone()),
                     rdp_file_path: None,

@@ -7,7 +7,7 @@ use farhop_core::protocols::{
     normalize_nickname, normalize_port, normalize_protocol, normalize_rdp_profile_path,
     normalize_rustdesk_target, normalize_ssh_destination, normalize_tag, normalize_username,
     parse_rdp_file_bytes, protocol_label, rustdesk_launch_target, split_host_and_port,
-    ProtocolError,
+    ssh_port_for_cli, ProtocolError,
 };
 
 fn utf16_bytes(text: &str, little_endian: bool) -> Vec<u8> {
@@ -315,6 +315,21 @@ fn uri_builders_cover_native_clients() {
         build_ssh_command("workstation.local", Some("alex"), Some(2222)).unwrap(),
         "ssh -p 2222 alex@workstation.local"
     );
+    assert_eq!(
+        build_ssh_command("lab-jump", Some("alex"), None).unwrap(),
+        "ssh alex@lab-jump"
+    );
+    assert_eq!(
+        build_ssh_command("lab-jump", Some("alex"), Some(22)).unwrap(),
+        "ssh alex@lab-jump"
+    );
+    assert_eq!(
+        build_ssh_url("lab-jump", Some("alex"), Some(22)).unwrap(),
+        "ssh://alex@lab-jump"
+    );
+    assert_eq!(ssh_port_for_cli(Some(22)), None);
+    assert_eq!(ssh_port_for_cli(Some(2222)), Some(2222));
+    assert_eq!(ssh_port_for_cli(None), None);
     assert_eq!(
         build_ssh_command("workstation.local", None, None).unwrap(),
         "ssh workstation.local"

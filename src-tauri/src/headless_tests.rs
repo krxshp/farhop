@@ -493,6 +493,17 @@ fn plan_mentions_host(plan: &LaunchPlan, host: &str) -> bool {
     }
 }
 
+fn ssh_plan_passes_port(plan: &LaunchPlan, port: u16) -> bool {
+    let port_text = port.to_string();
+    match plan {
+        LaunchPlan::Command { args, .. } => args
+            .windows(2)
+            .any(|pair| pair[0] == "-p" && pair[1] == port_text),
+        LaunchPlan::OpenUri { uri, .. } => uri.contains(&format!(":{port}")),
+        LaunchPlan::OpenFile { .. } => false,
+    }
+}
+
 fn ssh_alias_device(id: &str) -> Device {
     let mut device = sample_device(id, "lab-jump", "192.0.2.10", false);
     device.endpoints[0].ssh_alias = Some("lab-jump".to_string());
@@ -528,6 +539,9 @@ fn ssh_alias_launch_keeps_alias_unless_a_different_host_is_chosen() {
         .unwrap();
     assert!(plan_mentions_host(&host_plan, "192.0.2.10"));
     assert!(!plan_mentions_host(&host_plan, "lab-jump"));
+    assert!(!ssh_plan_passes_port(&default_plan, 22));
+    assert!(!ssh_plan_passes_port(&alias_plan, 22));
+    assert!(!ssh_plan_passes_port(&host_plan, 22));
 
     let recents = state.storage.list_recents(10).unwrap();
     // Recents collapse by protocol and target key, so the two alias launches
@@ -897,19 +911,19 @@ fn copy_ssh_and_probe_honor_selected_synthetic_address() {
         .copy_ssh_command(&device.id, None)
         .unwrap()
         .expect("default ssh command");
-    assert_eq!(default_copy, "ssh -p 22 demo@lab-box");
+    assert_eq!(default_copy, "ssh demo@lab-box");
 
     let lan_copy = state
         .copy_ssh_command(&device.id, Some("192.0.2.10"))
         .unwrap()
         .expect("lan ssh command");
-    assert_eq!(lan_copy, "ssh -p 22 demo@192.0.2.10");
+    assert_eq!(lan_copy, "ssh demo@192.0.2.10");
 
     let tailscale_copy = state
         .copy_ssh_command(&device.id, Some("100.64.0.10"))
         .unwrap()
         .expect("tailscale ssh command");
-    assert_eq!(tailscale_copy, "ssh -p 22 demo@100.64.0.10");
+    assert_eq!(tailscale_copy, "ssh demo@100.64.0.10");
 
     let preferred = state
         .probe_host_for_device(&device, None)
@@ -968,6 +982,62 @@ fn copy_ssh_returns_none_when_machine_has_no_ssh_endpoint() {
     };
     save_and_rebuild(&state, &vnc);
     assert_eq!(state.copy_ssh_command(&vnc.id, None).unwrap(), None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn copy_ssh_omits_default_port_and_keeps_custom_port() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    let mut device = ssh_alias_device("dev-lab-jump");
+    save_and_rebuild(&state, &device);
+
+    let alias_copy = state
+        .copy_ssh_command(&device.id, None)
+        .unwrap()
+        .expect("alias ssh command");
+    assert_eq!(alias_copy, "ssh alex@lab-jump");
+
+    let host_copy = state
+        .copy_ssh_command(&device.id, Some("192.0.2.10"))
+        .unwrap()
+        .expect("host ssh command");
+    assert_eq!(host_copy, "ssh alex@192.0.2.10");
+
+    let alias_plan = state
+        .launch_device("dev-lab-jump", Some("ssh"), None)
+        .unwrap();
+    assert!(plan_mentions_host(&alias_plan, "lab-jump"));
+    assert!(!ssh_plan_passes_port(&alias_plan, 22));
+
+    let host_plan = state
+        .launch_device("dev-lab-jump", Some("ssh"), Some("192.0.2.10"))
+        .unwrap();
+    assert!(plan_mentions_host(&host_plan, "192.0.2.10"));
+    assert!(!plan_mentions_host(&host_plan, "lab-jump"));
+    assert!(!ssh_plan_passes_port(&host_plan, 22));
+
+    device.endpoints[0].port = Some(2222);
+    save_and_rebuild(&state, &device);
+    let custom_copy = state
+        .copy_ssh_command(&device.id, None)
+        .unwrap()
+        .expect("custom port ssh command");
+    assert_eq!(custom_copy, "ssh -p 2222 alex@lab-jump");
+
+    let custom_host_copy = state
+        .copy_ssh_command(&device.id, Some("192.0.2.10"))
+        .unwrap()
+        .expect("custom port host ssh command");
+    assert_eq!(custom_host_copy, "ssh -p 2222 alex@192.0.2.10");
+
+    let custom_plan = state
+        .launch_device("dev-lab-jump", Some("ssh"), None)
+        .unwrap();
+    std::env::remove_var(DRY_RUN_ENV);
+    assert!(plan_mentions_host(&custom_plan, "lab-jump"));
+    assert!(ssh_plan_passes_port(&custom_plan, 2222));
     let _ = std::fs::remove_dir_all(dir);
 }
 
