@@ -201,6 +201,24 @@ pub fn send_wol(state: State<'_, AppState>, device_id: String) -> Result<(), Str
 }
 
 #[tauri::command]
+pub async fn wait_until_device_reachable(
+    state: State<'_, AppState>,
+    device_id: String,
+    host_override: Option<String>,
+    timeout_ms: Option<u64>,
+    poll_interval_ms: Option<u64>,
+) -> Result<bool, String> {
+    state
+        .wait_until_device_reachable(
+            &device_id,
+            host_override.as_deref(),
+            timeout_ms.unwrap_or(2_000),
+            poll_interval_ms.unwrap_or(250),
+        )
+        .await
+}
+
+#[tauri::command]
 pub async fn probe_device_ports(
     state: State<'_, AppState>,
     device_id: String,

@@ -998,8 +998,9 @@ fn anydesk_connection(target: &str, protocol: Protocol) -> Option<DirectConnecti
 /// Parses a Quick Switcher query into a direct connection.
 ///
 /// Precedence matches `raycast-remote-devices`: phone links, `rustdesk://`,
-/// `anydesk:`, `ssh://`, `vnc://`, `user@host[:port]`, then `host:port` before
-/// generic schemes so `workstation.local:3390` is never treated as a custom URL.
+/// `anydesk:`, `ssh://`, `vnc://`, `rdp://`, `user@host[:port]`, then `host:port`
+/// before generic schemes so `workstation.local:3390` is never treated as a
+/// custom URL.
 pub fn detect_direct_query(
     query: &str,
     protocol_override: Option<Protocol>,
@@ -1039,6 +1040,19 @@ pub fn detect_direct_query(
         let parsed = parse_authority_url(raw)?;
         let mut connection =
             DirectConnection::new(&parsed.host, protocol_override.unwrap_or(Protocol::Vnc));
+        connection.host = Some(parsed.host);
+        connection.port = parsed.port;
+        connection.username = parsed.username;
+        return Some(connection);
+    }
+
+    if strip_prefix_ignore_ascii_case(raw, "rdp://").is_some() {
+        let parsed = parse_authority_url(raw)?;
+        let label = match &parsed.username {
+            Some(user) => format!("{user}@{}", parsed.host),
+            None => parsed.host.clone(),
+        };
+        let mut connection = DirectConnection::new(label, Protocol::Rdp);
         connection.host = Some(parsed.host);
         connection.port = parsed.port;
         connection.username = parsed.username;
