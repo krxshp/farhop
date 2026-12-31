@@ -2,6 +2,7 @@
 
 pub mod importers;
 pub mod launcher;
+pub mod mdns;
 pub mod model;
 pub mod protocols;
 pub mod secrets;
