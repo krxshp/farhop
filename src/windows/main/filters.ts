@@ -28,6 +28,9 @@ export const SOURCE_FILTERS: Array<{
 ];
 
 export function isSavedDevice(device: Device): boolean {
+  if (typeof device.saved === "boolean") {
+    return device.saved;
+  }
   return (
     device.endpoints.length === 0 ||
     device.endpoints.some((endpoint) => endpoint.source === "manual")

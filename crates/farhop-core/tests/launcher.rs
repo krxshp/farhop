@@ -241,6 +241,7 @@ fn from_device_and_endpoint_copies_connection_fields() {
         ip_addresses: Vec::new(),
         created_at: 0,
         updated_at: 0,
+        saved: false,
     };
     let endpoint = DeviceEndpoint {
         id: "ep-1".to_string(),
