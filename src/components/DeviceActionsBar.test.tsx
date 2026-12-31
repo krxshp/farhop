@@ -13,9 +13,14 @@ afterEach(() => {
 function wolDevice(base: Device): Device {
   return {
     ...base,
-    mac_address: "AA:BB:CC:DD:EE:FF",
+    mac_address: "02:00:00:00:00:01",
     wol_broadcast: "192.0.2.255",
-    online_status: "offline",
+    ip_addresses: ["192.0.2.10"],
+    endpoints: base.endpoints.map((endpoint) => ({
+      ...endpoint,
+      host: "192.0.2.10",
+    })),
+    online_status: "unknown",
   };
 }
 
@@ -76,6 +81,7 @@ describe("DeviceActionsBar", () => {
     const devices = await listDevices();
     const device = wolDevice(devices[2]!);
     const sendWol = vi.spyOn(ipc, "sendWol").mockResolvedValue(undefined);
+    vi.spyOn(ipc, "waitUntilDeviceReachable").mockResolvedValue(false);
     vi.spyOn(ipc, "refreshDiscovery").mockResolvedValue(undefined);
     vi.spyOn(ipc, "listDevices").mockResolvedValue([device]);
     const launch = vi.spyOn(ipc, "launchDevice");
@@ -100,6 +106,40 @@ describe("DeviceActionsBar", () => {
     ).toBeInTheDocument();
     expect(sendWol).toHaveBeenCalledWith(device.id);
     expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("connects when Wait and Connect sees a reachable host with unknown status", async () => {
+    const devices = await listDevices();
+    const device = wolDevice(devices[2]!);
+    vi.spyOn(ipc, "sendWol").mockResolvedValue(undefined);
+    vi.spyOn(ipc, "waitUntilDeviceReachable").mockResolvedValue(true);
+    vi.spyOn(ipc, "refreshDiscovery").mockResolvedValue(undefined);
+    vi.spyOn(ipc, "listDevices").mockResolvedValue([device]);
+    const launch = vi.spyOn(ipc, "launchDevice").mockResolvedValue({
+      kind: "command",
+      program: "ssh",
+      args: ["192.0.2.10"],
+      generated_rdp_file: null,
+    });
+
+    render(
+      <DeviceActionsBar
+        device={device}
+        pollIntervalMs={30}
+        waitTimeoutMs={5000}
+      />,
+    );
+
+    fireEvent.click(screen.getByLabelText("Wait and Connect"));
+    fireEvent.click(screen.getByRole("button", { name: "Wake-on-LAN" }));
+
+    expect(
+      await screen.findByText("Device is reachable. Connecting."),
+    ).toBeInTheDocument();
+    expect(launch).toHaveBeenCalledWith(device.id, null, null);
+    expect(device.online_status).toBe("unknown");
+    expect(device.mac_address).toBe("02:00:00:00:00:01");
+    expect(device.ip_addresses).toEqual(["192.0.2.10"]);
   });
 
   it("shows detected ports from a single-host probe", async () => {

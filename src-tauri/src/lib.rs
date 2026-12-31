@@ -40,6 +40,7 @@ pub fn run() {
             commands::launch_recent,
             commands::copy_ssh_command,
             commands::send_wol,
+            commands::wait_until_device_reachable,
             commands::probe_device_ports,
             commands::split_merged_device,
             commands::refresh_discovery,

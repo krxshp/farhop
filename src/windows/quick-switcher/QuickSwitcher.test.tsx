@@ -228,6 +228,22 @@ describe("QuickSwitcher", () => {
     });
   });
 
+  it("shows a direct-connect row and launches an rdp URL", async () => {
+    const input = await renderSwitcher();
+    fireEvent.change(input, {
+      target: { value: "rdp://alex@192.0.2.10" },
+    });
+    expect(
+      await screen.findByText("Connect to alex@192.0.2.10"),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(async () => {
+      const snapshot = await getSnapshot();
+      expect(snapshot.recents[0]?.label).toBe("rdp://alex@192.0.2.10");
+      expect(snapshot.recents[0]?.protocol).toBe("rdp");
+    });
+  });
+
   it("asks for a protocol when the query is a bare host", async () => {
     const input = await renderSwitcher();
     fireEvent.change(input, { target: { value: "192.0.2.88" } });
