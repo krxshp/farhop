@@ -870,6 +870,55 @@ fn copy_ssh_and_probe_honor_selected_synthetic_address() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+fn rdp_only_device(id: &str, name: &str, host: &str) -> Device {
+    let mut device = sample_device(id, name, host, false);
+    device.os_hint = Some(OsHint::Windows);
+    device.default_protocol = Protocol::Rdp;
+    device.mac_address = None;
+    device.endpoints[0].id = format!("{id}-rdp");
+    device.endpoints[0].protocol = Protocol::Rdp;
+    device.endpoints[0].port = Some(3389);
+    device.endpoints[0].username = None;
+    device
+}
+
+#[test]
+fn copy_ssh_returns_none_when_machine_has_no_ssh_endpoint() {
+    let (state, dir) = temp_state();
+    let mut device = rdp_only_device("dev-workstation", "workstation", "100.64.0.10");
+    device.ip_addresses = vec!["100.64.0.10".to_string(), "192.0.2.10".to_string()];
+    save_and_rebuild(&state, &device);
+
+    assert_eq!(state.copy_ssh_command(&device.id, None).unwrap(), None);
+    assert_eq!(
+        state
+            .copy_ssh_command(&device.id, Some("192.0.2.10"))
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        state
+            .copy_ssh_command(&device.id, Some("100.64.0.10"))
+            .unwrap(),
+        None
+    );
+
+    let vnc = {
+        let mut machine = sample_device("dev-mac-studio", "mac-studio", "192.0.2.25", false);
+        machine.os_hint = Some(OsHint::Macos);
+        machine.default_protocol = Protocol::Vnc;
+        machine.mac_address = None;
+        machine.endpoints[0].id = "dev-mac-studio-vnc".to_string();
+        machine.endpoints[0].protocol = Protocol::Vnc;
+        machine.endpoints[0].port = Some(5900);
+        machine.endpoints[0].username = None;
+        machine
+    };
+    save_and_rebuild(&state, &vnc);
+    assert_eq!(state.copy_ssh_command(&vnc.id, None).unwrap(), None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[tokio::test]
 async fn wait_and_connect_times_out_when_synthetic_host_stays_unreachable() {
     let (state, dir) = temp_state();
