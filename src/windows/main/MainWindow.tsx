@@ -115,11 +115,19 @@ export default function MainWindow() {
   useEffect(() => {
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
+    const refreshSnapshot = () => {
+      void getSnapshot().then((next) => {
+        if (!cancelled) {
+          setSnapshot(cloneSnapshot(next));
+        }
+      });
+    };
     void subscribeAppEvents({
       "farhop://devices-updated": (devices) => {
         setSnapshot((current) =>
           current ? { ...current, devices: devices.map(cloneDevice) } : current,
         );
+        refreshSnapshot();
       },
       "farhop://status-updated": (providers) => {
         setSnapshot((current) =>
@@ -130,11 +138,7 @@ export default function MainWindow() {
               }
             : current,
         );
-        void getSnapshot().then((next) => {
-          if (!cancelled) {
-            setSnapshot(cloneSnapshot(next));
-          }
-        });
+        refreshSnapshot();
       },
       "farhop://navigate": (section) => {
         const parsed = parseNavigateSection(section);
