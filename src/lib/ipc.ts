@@ -1,22 +1,583 @@
-export type PingResponse = {
-  appVersion: string;
-  coreVersion: string;
-};
+import type {
+  AppSettings,
+  AppSnapshot,
+  DetectedClient,
+  Device,
+  DeviceSource,
+  ImportMode,
+  LaunchPlan,
+  PingResponse,
+  PortProbeResult,
+  Protocol,
+  RecentLaunch,
+} from "./types";
+
+export type { PingResponse } from "./types";
 
 export const MOCK_PING: PingResponse = {
   appVersion: "0.1.0",
   coreVersion: "0.1.0",
 };
 
+export const DEFAULT_SETTINGS: AppSettings = {
+  preferred_apps: {
+    rdp: null,
+    ssh: null,
+    vnc: null,
+    rustdesk: null,
+    anydesk: null,
+    url: null,
+  },
+  global_hotkey: "Alt+Space",
+  rustdesk_uri_style: "connection_new",
+  tailscale_cli_enabled: true,
+  tailscale_api_enabled: false,
+  tailscale_tailnet: null,
+  show_mobile_peers: false,
+  mdns_enabled: true,
+  online_status_enabled: true,
+  port_probing_enabled: false,
+  ssh_config_enabled: true,
+  rdp_folders: [],
+  rdp_folders_recursive: false,
+  preferred_route: "auto",
+  theme: "system",
+  launch_at_login: false,
+  minimize_to_tray: true,
+  auto_update_enabled: true,
+};
+
+function endpoint(
+  deviceId: string,
+  protocol: Protocol,
+  host: string,
+  port: number | null,
+): Device["endpoints"][number] {
+  return {
+    id: `${deviceId}-${protocol}`,
+    device_id: deviceId,
+    protocol,
+    host,
+    port,
+    username: protocol === "ssh" ? "demo" : null,
+    rdp_file_path: null,
+    rustdesk_id: null,
+    anydesk_id: null,
+    custom_url: null,
+    ssh_alias: null,
+    source: "manual",
+    source_key: null,
+    is_primary: true,
+  };
+}
+
+function device(
+  id: string,
+  name: string,
+  os: Device["os_hint"],
+  protocol: Protocol,
+  host: string,
+  pinned: boolean,
+  status: Device["online_status"],
+): Device {
+  const port = protocol === "rdp" ? 3389 : protocol === "vnc" ? 5900 : 22;
+  return {
+    id,
+    nickname: name,
+    display_name: name,
+    os_hint: os,
+    default_protocol: protocol,
+    pinned,
+    hidden: false,
+    mac_address: null,
+    wol_broadcast: null,
+    notes: null,
+    endpoints: [endpoint(id, protocol, host, port)],
+    tags: ["lab"],
+    online_status: status,
+    ip_addresses: [host],
+    created_at: 1,
+    updated_at: 1,
+  };
+}
+
+const MOCK_DEVICES: Device[] = [
+  device(
+    "dev-workstation",
+    "workstation",
+    "windows",
+    "rdp",
+    "100.64.0.10",
+    true,
+    "online",
+  ),
+  device(
+    "dev-mac-studio",
+    "mac-studio",
+    "macos",
+    "vnc",
+    "192.0.2.25",
+    true,
+    "online",
+  ),
+  device(
+    "dev-homelab-vm",
+    "homelab-vm",
+    "linux",
+    "ssh",
+    "192.0.2.40",
+    false,
+    "unknown",
+  ),
+];
+
+type MockStore = {
+  devices: Device[];
+  recents: RecentLaunch[];
+  settings: AppSettings;
+  tokenSet: boolean;
+};
+
+function createMockStore(): MockStore {
+  return {
+    devices: MOCK_DEVICES.map((item) => ({
+      ...item,
+      endpoints: item.endpoints.map((entry) => ({ ...entry })),
+      tags: [...item.tags],
+      ip_addresses: [...item.ip_addresses],
+    })),
+    recents: [
+      {
+        id: "recent-1",
+        device_id: "dev-workstation",
+        label: "workstation",
+        protocol: "rdp",
+        target_key: "rdp:100.64.0.10",
+        payload_json: "{}",
+        launched_at: 2,
+      },
+    ],
+    settings: {
+      ...DEFAULT_SETTINGS,
+      preferred_apps: { ...DEFAULT_SETTINGS.preferred_apps },
+    },
+    tokenSet: false,
+  };
+}
+
+let mockStore = createMockStore();
+
+export function resetMockBackend(): void {
+  mockStore = createMockStore();
+}
+
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+async function invokeCommand<T>(
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(command, args);
+}
+
+function findDevice(deviceId: string): Device {
+  const found = mockStore.devices.find((item) => item.id === deviceId);
+  if (!found) {
+    throw new Error(`Device '${deviceId}' was not found.`);
+  }
+  return found;
+}
+
+function recordRecent(device: Device, protocol: Protocol): void {
+  mockStore.recents = [
+    {
+      id: `recent-${Date.now()}`,
+      device_id: device.id,
+      label: device.display_name,
+      protocol,
+      target_key: `${protocol}:${device.ip_addresses[0] ?? device.id}`,
+      payload_json: "{}",
+      launched_at: Date.now(),
+    },
+    ...mockStore.recents,
+  ].slice(0, 50);
+}
+
+function mockLaunchPlan(device: Device, protocol: Protocol): LaunchPlan {
+  const host = device.ip_addresses[0] ?? "192.0.2.10";
+  if (protocol === "ssh") {
+    return {
+      kind: "command",
+      program: "ssh",
+      args: [host],
+      generated_rdp_file: null,
+    };
+  }
+  if (protocol === "rdp") {
+    return {
+      kind: "command",
+      program: "mstsc.exe",
+      args: [`${device.display_name}.rdp`],
+      generated_rdp_file: `${device.display_name}.rdp`,
+    };
+  }
+  return {
+    kind: "open_uri",
+    uri: `${protocol}://${host}`,
+    app: null,
+  };
 }
 
 export async function ping(): Promise<PingResponse> {
   if (!isTauriRuntime()) {
     return MOCK_PING;
   }
+  return invokeCommand<PingResponse>("ping");
+}
 
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<PingResponse>("ping");
+export async function getSnapshot(): Promise<AppSnapshot> {
+  if (!isTauriRuntime()) {
+    return {
+      devices: mockStore.devices,
+      recents: mockStore.recents,
+      providers: [
+        {
+          source: "tailscale",
+          available: true,
+          enabled: true,
+          device_count: 1,
+          message: null,
+          last_refreshed_at: 1,
+        },
+        {
+          source: "mdns",
+          available: true,
+          enabled: true,
+          device_count: 1,
+          message: null,
+          last_refreshed_at: 1,
+        },
+      ],
+      settings: mockStore.settings,
+      hotkeyError: null,
+      hasTailscaleApiToken: mockStore.tokenSet,
+    };
+  }
+  return invokeCommand<AppSnapshot>("get_snapshot");
+}
+
+export async function listDevices(): Promise<Device[]> {
+  if (!isTauriRuntime()) {
+    return mockStore.devices;
+  }
+  return invokeCommand<Device[]>("list_devices");
+}
+
+export async function upsertDevice(deviceRecord: Device): Promise<void> {
+  if (!isTauriRuntime()) {
+    const index = mockStore.devices.findIndex(
+      (item) => item.id === deviceRecord.id,
+    );
+    if (index >= 0) {
+      mockStore.devices[index] = deviceRecord;
+    } else {
+      mockStore.devices.push(deviceRecord);
+    }
+    return;
+  }
+  await invokeCommand("upsert_device", { device: deviceRecord });
+}
+
+export async function deleteDevice(deviceId: string): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    const before = mockStore.devices.length;
+    mockStore.devices = mockStore.devices.filter(
+      (item) => item.id !== deviceId,
+    );
+    return mockStore.devices.length !== before;
+  }
+  return invokeCommand<boolean>("delete_device", { deviceId });
+}
+
+export async function setDevicePinned(
+  deviceId: string,
+  pinned: boolean,
+): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    findDevice(deviceId).pinned = pinned;
+    return true;
+  }
+  return invokeCommand<boolean>("set_device_pinned", { deviceId, pinned });
+}
+
+export async function setDeviceHidden(
+  deviceId: string,
+  hidden: boolean,
+): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    findDevice(deviceId).hidden = hidden;
+    return true;
+  }
+  return invokeCommand<boolean>("set_device_hidden", { deviceId, hidden });
+}
+
+export async function listRecents(): Promise<RecentLaunch[]> {
+  if (!isTauriRuntime()) {
+    return mockStore.recents;
+  }
+  return invokeCommand<RecentLaunch[]>("list_recents");
+}
+
+export async function removeRecent(recentId: string): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    const before = mockStore.recents.length;
+    mockStore.recents = mockStore.recents.filter(
+      (item) => item.id !== recentId,
+    );
+    return mockStore.recents.length !== before;
+  }
+  return invokeCommand<boolean>("remove_recent", { recentId });
+}
+
+export async function clearRecents(): Promise<void> {
+  if (!isTauriRuntime()) {
+    mockStore.recents = [];
+    return;
+  }
+  await invokeCommand("clear_recents");
+}
+
+export async function launchDevice(
+  deviceId: string,
+  protocolOverride?: Protocol | null,
+  hostOverride?: string | null,
+): Promise<LaunchPlan> {
+  if (!isTauriRuntime()) {
+    const found = findDevice(deviceId);
+    const protocol = protocolOverride ?? found.default_protocol;
+    recordRecent(found, protocol);
+    const plan = mockLaunchPlan(found, protocol);
+    if (hostOverride && plan.kind === "command") {
+      plan.args = [hostOverride];
+    }
+    return plan;
+  }
+  return invokeCommand<LaunchPlan>("launch_device", {
+    deviceId,
+    protocolOverride: protocolOverride ?? null,
+    hostOverride: hostOverride ?? null,
+  });
+}
+
+export async function launchDirectQuery(
+  query: string,
+  protocolOverride?: Protocol | null,
+): Promise<LaunchPlan> {
+  if (!isTauriRuntime()) {
+    const needle = query.trim().toLowerCase();
+    const found = mockStore.devices.find(
+      (item) =>
+        item.id === query ||
+        item.nickname === needle ||
+        item.display_name.toLowerCase() === needle,
+    );
+    if (found) {
+      return launchDevice(found.id, protocolOverride ?? null, null);
+    }
+    return {
+      kind: "command",
+      program: protocolOverride ?? "ssh",
+      args: [query],
+      generated_rdp_file: null,
+    };
+  }
+  return invokeCommand<LaunchPlan>("launch_direct_query", {
+    query,
+    protocolOverride: protocolOverride ?? null,
+  });
+}
+
+export async function copySshCommand(deviceId: string): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    const found = findDevice(deviceId);
+    const ssh = found.endpoints.find((item) => item.protocol === "ssh");
+    if (!ssh?.host) {
+      return found.default_protocol === "ssh"
+        ? `ssh demo@${found.ip_addresses[0]}`
+        : null;
+    }
+    return ssh.username ? `ssh ${ssh.username}@${ssh.host}` : `ssh ${ssh.host}`;
+  }
+  return invokeCommand<string | null>("copy_ssh_command", { deviceId });
+}
+
+export async function sendWol(deviceId: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    findDevice(deviceId);
+    return;
+  }
+  await invokeCommand("send_wol", { deviceId });
+}
+
+export async function probeDevicePorts(
+  deviceId: string,
+): Promise<PortProbeResult[]> {
+  if (!isTauriRuntime()) {
+    const found = findDevice(deviceId);
+    return [
+      {
+        port: found.endpoints[0]?.port ?? 22,
+        protocol: found.default_protocol,
+      },
+    ];
+  }
+  return invokeCommand<PortProbeResult[]>("probe_device_ports", { deviceId });
+}
+
+export async function splitMergedDevice(
+  deviceId: string,
+  source: DeviceSource,
+  sourceKey: string,
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    findDevice(deviceId);
+    if (!sourceKey.trim()) {
+      throw new Error("That source is not merged into this device.");
+    }
+    return;
+  }
+  await invokeCommand("split_merged_device", { deviceId, source, sourceKey });
+}
+
+export async function refreshDiscovery(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invokeCommand("refresh_discovery");
+}
+
+export async function getSettings(): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    return mockStore.settings;
+  }
+  return invokeCommand<AppSettings>("get_settings");
+}
+
+export async function saveSettings(
+  settings: AppSettings,
+): Promise<AppSettings> {
+  if (!isTauriRuntime()) {
+    mockStore.settings = settings;
+    return settings;
+  }
+  return invokeCommand<AppSettings>("save_settings", { settings });
+}
+
+export async function setTailscaleApiToken(token: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    if (!token.trim()) {
+      throw new Error("Tailscale API token cannot be empty.");
+    }
+    mockStore.tokenSet = true;
+    return;
+  }
+  await invokeCommand("set_tailscale_api_token", { token });
+}
+
+export async function clearTailscaleApiToken(): Promise<void> {
+  if (!isTauriRuntime()) {
+    mockStore.tokenSet = false;
+    return;
+  }
+  await invokeCommand("clear_tailscale_api_token");
+}
+
+export async function hasTailscaleApiToken(): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return mockStore.tokenSet;
+  }
+  return invokeCommand<boolean>("has_tailscale_api_token");
+}
+
+export async function detectInstalledClients(): Promise<DetectedClient[]> {
+  if (!isTauriRuntime()) {
+    return [
+      {
+        protocol: "rdp",
+        name: "Remote Desktop Connection",
+        path: "mstsc.exe",
+        installed: true,
+      },
+      {
+        protocol: "ssh",
+        name: "Windows Terminal",
+        path: "wt.exe",
+        installed: true,
+      },
+      {
+        protocol: "vnc",
+        name: "Screen Sharing",
+        path: null,
+        installed: false,
+      },
+    ];
+  }
+  return invokeCommand<DetectedClient[]>("detect_installed_clients");
+}
+
+export async function exportBackupJson(): Promise<string> {
+  if (!isTauriRuntime()) {
+    return JSON.stringify(
+      {
+        version: 1,
+        exported_at: 1,
+        devices: mockStore.devices,
+        settings: mockStore.settings,
+      },
+      null,
+      2,
+    );
+  }
+  return invokeCommand<string>("export_backup_json");
+}
+
+export async function importBackupJson(
+  json: string,
+  mode: ImportMode,
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    const payload = JSON.parse(json) as {
+      devices?: Device[];
+      settings?: AppSettings;
+    };
+    if (mode === "replace") {
+      mockStore.devices = payload.devices ?? [];
+    } else if (payload.devices) {
+      for (const item of payload.devices) {
+        await upsertDevice(item);
+      }
+    }
+    if (payload.settings) {
+      mockStore.settings = payload.settings;
+    }
+    return;
+  }
+  await invokeCommand("import_backup_json", { json, mode });
+}
+
+export async function hideQuickSwitcher(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invokeCommand("hide_quick_switcher");
+}
+
+export async function showMainWindow(section?: string | null): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invokeCommand("show_main_window", { section: section ?? null });
 }

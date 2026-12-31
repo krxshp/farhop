@@ -1,0 +1,328 @@
+//! Typed Tauri commands that delegate to `farhop-core` and shell state.
+
+use farhop_core::launcher::LaunchPlan;
+use farhop_core::model::{AppSettings, Device, DeviceSource, RecentLaunch};
+use serde::Serialize;
+use tauri::{AppHandle, State};
+use tauri_plugin_autostart::ManagerExt;
+
+use crate::hotkey;
+use crate::state::{
+    detect_installed_clients as detect_clients, parse_import_mode, AppSnapshot, AppState,
+    DetectedClient, PortProbeResult,
+};
+use crate::tray;
+use crate::windows;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PingResponse {
+    pub app_version: String,
+    pub core_version: String,
+}
+
+#[tauri::command]
+pub fn ping() -> PingResponse {
+    PingResponse {
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        core_version: farhop_core::core_version().to_string(),
+    }
+}
+
+#[tauri::command]
+pub fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, String> {
+    state.snapshot()
+}
+
+#[tauri::command]
+pub fn list_devices(state: State<'_, AppState>) -> Result<Vec<Device>, String> {
+    Ok(state.cached_devices())
+}
+
+#[tauri::command]
+pub fn upsert_device(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device: Device,
+) -> Result<(), String> {
+    state
+        .storage
+        .upsert_device(&device)
+        .map_err(|err| err.to_string())?;
+    state.rebuild_from_storage()?;
+    tray::rebuild_tray_menu(&app, &state)?;
+    tray::emit_inventory_events(&app, &state);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_device(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: String,
+) -> Result<bool, String> {
+    let deleted = state
+        .storage
+        .delete_device(&device_id)
+        .map_err(|err| err.to_string())?;
+    state.rebuild_from_storage()?;
+    tray::rebuild_tray_menu(&app, &state)?;
+    tray::emit_inventory_events(&app, &state);
+    Ok(deleted)
+}
+
+#[tauri::command]
+pub fn set_device_pinned(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: String,
+    pinned: bool,
+) -> Result<bool, String> {
+    let updated = state
+        .storage
+        .set_device_pinned(&device_id, pinned)
+        .map_err(|err| err.to_string())?;
+    if !updated {
+        persist_cached_flag(&state, &device_id, Some(pinned), None)?;
+    }
+    state.rebuild_from_storage()?;
+    tray::rebuild_tray_menu(&app, &state)?;
+    tray::emit_inventory_events(&app, &state);
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn set_device_hidden(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: String,
+    hidden: bool,
+) -> Result<bool, String> {
+    let updated = state
+        .storage
+        .set_device_hidden(&device_id, hidden)
+        .map_err(|err| err.to_string())?;
+    if !updated {
+        persist_cached_flag(&state, &device_id, None, Some(hidden))?;
+    }
+    state.rebuild_from_storage()?;
+    tray::rebuild_tray_menu(&app, &state)?;
+    tray::emit_inventory_events(&app, &state);
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn list_recents(state: State<'_, AppState>) -> Result<Vec<RecentLaunch>, String> {
+    state
+        .storage
+        .list_recents(50)
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub fn remove_recent(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    recent_id: String,
+) -> Result<bool, String> {
+    let removed = state
+        .storage
+        .remove_recent(&recent_id)
+        .map_err(|err| err.to_string())?;
+    tray::rebuild_tray_menu(&app, &state)?;
+    Ok(removed)
+}
+
+#[tauri::command]
+pub fn clear_recents(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .storage
+        .clear_recents()
+        .map_err(|err| err.to_string())?;
+    tray::rebuild_tray_menu(&app, &state)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn launch_device(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: String,
+    protocol_override: Option<String>,
+    host_override: Option<String>,
+) -> Result<LaunchPlan, String> {
+    let plan = state.launch_device(
+        &device_id,
+        protocol_override.as_deref(),
+        host_override.as_deref(),
+    )?;
+    let _ = windows::hide_quick_switcher(&app);
+    tray::rebuild_tray_menu(&app, &state)?;
+    Ok(plan)
+}
+
+#[tauri::command]
+pub fn launch_direct_query(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    query: String,
+    protocol_override: Option<String>,
+) -> Result<LaunchPlan, String> {
+    let plan = state.launch_direct_query(&query, protocol_override.as_deref())?;
+    let _ = windows::hide_quick_switcher(&app);
+    tray::rebuild_tray_menu(&app, &state)?;
+    Ok(plan)
+}
+
+#[tauri::command]
+pub fn copy_ssh_command(
+    state: State<'_, AppState>,
+    device_id: String,
+) -> Result<Option<String>, String> {
+    state.copy_ssh_command(&device_id)
+}
+
+#[tauri::command]
+pub fn send_wol(state: State<'_, AppState>, device_id: String) -> Result<(), String> {
+    state.send_wol(&device_id)
+}
+
+#[tauri::command]
+pub async fn probe_device_ports(
+    state: State<'_, AppState>,
+    device_id: String,
+) -> Result<Vec<PortProbeResult>, String> {
+    state.probe_device_ports(&device_id).await
+}
+
+#[tauri::command]
+pub fn split_merged_device(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: String,
+    source: String,
+    source_key: String,
+) -> Result<(), String> {
+    let source = parse_device_source(&source)?;
+    state.split_device(&device_id, source, &source_key)?;
+    tray::rebuild_tray_menu(&app, &state)?;
+    tray::emit_inventory_events(&app, &state);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn refresh_discovery(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state.refresh_all().await?;
+    tray::rebuild_tray_menu(&app, &state)?;
+    tray::emit_inventory_events(&app, &state);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
+    state.settings()
+}
+
+#[tauri::command]
+pub fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: AppSettings,
+) -> Result<AppSettings, String> {
+    let _previous = state.save_settings(&settings)?;
+    hotkey::update_hotkey(&app, &settings.global_hotkey);
+    apply_autostart(&app, settings.launch_at_login);
+    tray::rebuild_tray_menu(&app, &state)?;
+    Ok(settings)
+}
+
+#[tauri::command]
+pub fn set_tailscale_api_token(state: State<'_, AppState>, token: String) -> Result<(), String> {
+    state.set_tailscale_api_token(&token)
+}
+
+#[tauri::command]
+pub fn clear_tailscale_api_token(state: State<'_, AppState>) -> Result<(), String> {
+    state.clear_tailscale_api_token()
+}
+
+#[tauri::command]
+pub fn has_tailscale_api_token(state: State<'_, AppState>) -> Result<bool, String> {
+    state.has_tailscale_api_token()
+}
+
+#[tauri::command]
+pub fn detect_installed_clients() -> Vec<DetectedClient> {
+    detect_clients()
+}
+
+#[tauri::command]
+pub fn export_backup_json(state: State<'_, AppState>) -> Result<String, String> {
+    state
+        .storage
+        .export_backup_json()
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub fn import_backup_json(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    json: String,
+    mode: String,
+) -> Result<(), String> {
+    let mode = parse_import_mode(&mode)?;
+    state.import_backup_json(&json, mode)?;
+    tray::rebuild_tray_menu(&app, &state)?;
+    tray::emit_inventory_events(&app, &state);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_quick_switcher(app: AppHandle) -> Result<(), String> {
+    windows::hide_quick_switcher(&app)
+}
+
+#[tauri::command]
+pub fn show_main_window(app: AppHandle, section: Option<String>) -> Result<(), String> {
+    windows::show_main_window(&app, section.as_deref())
+}
+
+fn persist_cached_flag(
+    state: &AppState,
+    device_id: &str,
+    pinned: Option<bool>,
+    hidden: Option<bool>,
+) -> Result<(), String> {
+    let mut device = state.find_device(device_id)?;
+    if let Some(pinned) = pinned {
+        device.pinned = pinned;
+    }
+    if let Some(hidden) = hidden {
+        device.hidden = hidden;
+    }
+    state
+        .storage
+        .upsert_device(&device)
+        .map_err(|err| err.to_string())
+}
+
+fn parse_device_source(value: &str) -> Result<DeviceSource, String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "manual" => Ok(DeviceSource::Manual),
+        "tailscale" => Ok(DeviceSource::Tailscale),
+        "mdns" => Ok(DeviceSource::Mdns),
+        "ssh_config" | "ssh-config" => Ok(DeviceSource::SshConfig),
+        "rdp_file" | "rdp-file" => Ok(DeviceSource::RdpFile),
+        other => Err(format!("Unknown device source '{other}'.")),
+    }
+}
+
+fn apply_autostart(app: &AppHandle, enabled: bool) {
+    let manager = app.autolaunch();
+    let _ = if enabled {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
+}
