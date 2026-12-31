@@ -561,6 +561,24 @@ export async function sendWol(deviceId: string): Promise<void> {
   await invokeCommand("send_wol", { deviceId });
 }
 
+export async function waitUntilDeviceReachable(
+  deviceId: string,
+  hostOverride?: string | null,
+  timeoutMs?: number,
+  pollIntervalMs?: number,
+): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    const found = findDevice(deviceId);
+    return found.online_status === "online";
+  }
+  return invokeCommand<boolean>("wait_until_device_reachable", {
+    deviceId,
+    hostOverride: hostOverride ?? null,
+    timeoutMs: timeoutMs ?? null,
+    pollIntervalMs: pollIntervalMs ?? null,
+  });
+}
+
 export async function probeDevicePorts(
   deviceId: string,
 ): Promise<PortProbeResult[]> {
