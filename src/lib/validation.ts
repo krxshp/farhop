@@ -1201,6 +1201,158 @@ function sshFieldsFromUri(uri: string): {
   };
 }
 
+export type GeneratedRdpLaunchFields = {
+  host: string;
+  port: string;
+  username: string;
+};
+
+function generatedRdpPathFromPlan(
+  plan: Record<string, unknown> | null,
+): string {
+  if (!plan) {
+    return "";
+  }
+  if (plan.kind === "command") {
+    const generated = asString(plan.generated_rdp_file).trim();
+    if (generated && isRdpProfilePath(generated)) {
+      return generated;
+    }
+    return "";
+  }
+  if (plan.kind === "open_file") {
+    const path = asString(plan.path).trim();
+    if (isRdpProfilePath(path) && isGeneratedRdpCachePath(path, plan)) {
+      return path;
+    }
+  }
+  return "";
+}
+
+export function generatedRdpCachePathFromRecent(recent: RecentLaunch): string {
+  if (recent.protocol !== "rdp") {
+    return "";
+  }
+  return generatedRdpPathFromPlan(parseLaunchPlan(recent.payload_json));
+}
+
+function decodeUtf16(bytes: Uint8Array, littleEndian: boolean): string {
+  const units: number[] = [];
+  for (let index = 0; index + 1 < bytes.length; index += 2) {
+    const first = bytes[index] ?? 0;
+    const second = bytes[index + 1] ?? 0;
+    units.push(littleEndian ? first | (second << 8) : (first << 8) | second);
+  }
+  return String.fromCharCode(...units);
+}
+
+function decodeRdpBytes(bytes: Uint8Array): string {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return decodeUtf16(bytes.subarray(2), true);
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return decodeUtf16(bytes.subarray(2), false);
+  }
+  const start =
+    bytes.length >= 3 &&
+    bytes[0] === 0xef &&
+    bytes[1] === 0xbb &&
+    bytes[2] === 0xbf
+      ? 3
+      : 0;
+  return new TextDecoder("utf-8").decode(bytes.subarray(start));
+}
+
+export function parseGeneratedRdpLaunchFields(
+  content: string,
+): GeneratedRdpLaunchFields {
+  let host = "";
+  let port = "";
+  let username = "";
+  for (const rawLine of content.split("\n")) {
+    const line = rawLine.replace(/\r$/, "").trim();
+    if (!line) {
+      continue;
+    }
+    const lower = line.toLowerCase();
+    if (lower.startsWith("full address:s:")) {
+      const value = line.slice("full address:s:".length).trim();
+      const split = splitHostAndPort(value);
+      if (split) {
+        host = split.host;
+        if (split.port !== null) {
+          port = String(split.port);
+        }
+      }
+      continue;
+    }
+    if (lower.startsWith("server port:i:") && !port) {
+      const parsed = normalizePort(line.slice("server port:i:".length).trim());
+      if (parsed !== null) {
+        port = String(parsed);
+      }
+      continue;
+    }
+    if (lower.startsWith("username:s:")) {
+      username =
+        normalizeUsername(line.slice("username:s:".length).trim()) ?? "";
+    }
+  }
+  return { host, port, username };
+}
+
+function readGeneratedRdpFileBytes(path: string): Uint8Array | null {
+  try {
+    const runtime = globalThis as typeof globalThis & {
+      process?: {
+        getBuiltinModule?: (id: string) => {
+          readFileSync?: (file: string) => Uint8Array;
+        };
+      };
+    };
+    const fs = runtime.process?.getBuiltinModule?.("node:fs");
+    if (!fs?.readFileSync) {
+      return null;
+    }
+    return fs.readFileSync(path);
+  } catch {
+    return null;
+  }
+}
+
+export function applyGeneratedRdpLaunchFields(
+  endpoint: EndpointDraft,
+  fields: GeneratedRdpLaunchFields,
+): void {
+  if (fields.host && !endpoint.host.trim()) {
+    applyHostAndOptionalPort(endpoint, fields.host);
+  }
+  if (fields.port) {
+    endpoint.port = fields.port;
+  }
+  if (fields.username && !endpoint.username.trim()) {
+    endpoint.username = fields.username;
+  }
+}
+
+function applyRdpLaunchPlanFields(
+  endpoint: EndpointDraft,
+  plan: Record<string, unknown> | null,
+): void {
+  const path = generatedRdpPathFromPlan(plan);
+  if (!path) {
+    return;
+  }
+  const bytes = readGeneratedRdpFileBytes(path);
+  if (!bytes) {
+    return;
+  }
+  applyGeneratedRdpLaunchFields(
+    endpoint,
+    parseGeneratedRdpLaunchFields(decodeRdpBytes(bytes)),
+  );
+}
+
 function applySshLaunchPlanFields(
   endpoint: EndpointDraft,
   plan: Record<string, unknown> | null,
@@ -1362,6 +1514,9 @@ export function seedDraftFromRecent(recent: RecentLaunch): DeviceFormDraft {
   }
   if (recent.protocol === "ssh") {
     applySshLaunchPlanFields(endpoint, plan);
+  }
+  if (recent.protocol === "rdp") {
+    applyRdpLaunchPlanFields(endpoint, plan);
   }
 
   if (recent.protocol === "rdp" && !endpoint.rdp_file_path && !endpoint.host) {

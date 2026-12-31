@@ -2,6 +2,7 @@
 
 use farhop_core::launcher::LaunchPlan;
 use farhop_core::model::{AppSettings, Device, DeviceSource, RecentLaunch};
+use farhop_core::protocols::parse_rdp_file_bytes;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt;
@@ -20,6 +21,34 @@ use crate::windows;
 pub struct PingResponse {
     pub app_version: String,
     pub core_version: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneratedRdpLaunchFields {
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub username: Option<String>,
+}
+
+fn looks_like_generated_rdp_cache(path: &str) -> bool {
+    let normalized = path.trim().replace('\\', "/").to_ascii_lowercase();
+    (normalized.ends_with(".rdp") || normalized.ends_with(".rdpw"))
+        && normalized.contains("/rdp-cache/")
+}
+
+#[tauri::command]
+pub fn read_generated_rdp_fields(path: String) -> Option<GeneratedRdpLaunchFields> {
+    if !looks_like_generated_rdp_cache(&path) {
+        return None;
+    }
+    let bytes = std::fs::read(path.trim()).ok()?;
+    let fields = parse_rdp_file_bytes(&bytes);
+    Some(GeneratedRdpLaunchFields {
+        host: fields.host,
+        port: fields.port,
+        username: fields.username,
+    })
 }
 
 #[tauri::command]
