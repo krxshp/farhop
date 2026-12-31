@@ -83,7 +83,7 @@ export default function DeviceActionsBar({
 
   async function onCopySsh() {
     try {
-      const command = await copySshCommand(device.id);
+      const command = await copySshCommand(device.id, hostOverride);
       if (!command) {
         setStatus("SSH command is unavailable for this device.");
         return;
@@ -178,7 +178,7 @@ export default function DeviceActionsBar({
   async function onDetectPorts() {
     setProbing(true);
     try {
-      const found = await probeDevicePorts(device.id);
+      const found = await probeDevicePorts(device.id, hostOverride);
       setPorts(found);
       setStatus(
         found.length > 0
