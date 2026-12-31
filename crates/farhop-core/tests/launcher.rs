@@ -426,6 +426,90 @@ fn missing_and_invalid_rdp_profiles_are_rejected() {
     assert!(matches!(missing, LaunchError::MissingRdpFile(_)));
 }
 
+fn merged_rdp_profile_target(profile: &Path) -> LaunchTarget {
+    LaunchTarget {
+        label: "lab-box".to_string(),
+        protocol: Protocol::Rdp,
+        host: Some("192.0.2.10".to_string()),
+        port: Some(3389),
+        username: Some("alex".to_string()),
+        rdp_file: Some(profile.to_string_lossy().into_owned()),
+        rustdesk_id: None,
+        anydesk_id: None,
+        custom_url: None,
+        ssh_alias: None,
+    }
+}
+
+#[test]
+fn merged_rdp_profile_launch_without_host_override_opens_saved_file() {
+    let cache = TempDir::new("rdp-merged-profile");
+    let profile = cache.path.join("lab-box.rdp");
+    fs::write(
+        &profile,
+        "full address:s:192.0.2.10\r\nprompt for credentials:i:1\r\n",
+    )
+    .unwrap();
+    let target = merged_rdp_profile_target(&profile);
+
+    let windows = plan_for(&target, None, &settings(), TargetOs::Windows, &cache.path);
+    let (program, args, generated) = command_plan(&windows);
+    assert_eq!(program, "mstsc.exe");
+    assert_eq!(args, &[profile.to_string_lossy().into_owned()]);
+    assert!(generated.is_none());
+
+    let macos = plan_for(&target, None, &settings(), TargetOs::MacOs, &cache.path);
+    assert_eq!(
+        macos,
+        LaunchPlan::OpenFile {
+            path: profile.clone(),
+            app: Some("Windows App".to_string()),
+        }
+    );
+}
+
+#[test]
+fn merged_rdp_profile_host_override_generates_cache_for_that_host() {
+    let cache = TempDir::new("rdp-merged-override");
+    let profile = cache.path.join("lab-box.rdp");
+    fs::write(
+        &profile,
+        "full address:s:192.0.2.10\r\nusername:s:alex\r\nprompt for credentials:i:1\r\n",
+    )
+    .unwrap();
+    let mut target = merged_rdp_profile_target(&profile);
+    target.host = Some("100.64.0.10".to_string());
+
+    let windows = plan_for(&target, None, &settings(), TargetOs::Windows, &cache.path);
+    let (program, args, generated) = command_plan(&windows);
+    assert_eq!(program, "mstsc.exe");
+    let generated_path = generated.expect("generated rdp for host override");
+    assert_ne!(generated_path, &profile);
+    assert_eq!(args, &[generated_path.to_string_lossy().into_owned()]);
+    let content = fs::read_to_string(generated_path).expect("read generated rdp");
+    assert!(content.contains("full address:s:100.64.0.10"));
+    assert!(!content.contains("192.0.2.10"));
+    assert!(content.contains("prompt for credentials:i:1"));
+    assert!(!content.to_ascii_lowercase().contains("password"));
+    assert_eq!(
+        fs::read_to_string(&profile).unwrap(),
+        "full address:s:192.0.2.10\r\nusername:s:alex\r\nprompt for credentials:i:1\r\n"
+    );
+
+    let macos = plan_for(&target, None, &settings(), TargetOs::MacOs, &cache.path);
+    match macos {
+        LaunchPlan::OpenFile { path, app } => {
+            assert_eq!(app.as_deref(), Some("Windows App"));
+            assert_ne!(path, profile);
+            let macos_content = fs::read_to_string(&path).expect("read mac generated rdp");
+            assert!(macos_content.contains("full address:s:100.64.0.10"));
+            assert!(macos_content.contains("prompt for credentials:i:1"));
+            assert!(!macos_content.to_ascii_lowercase().contains("password"));
+        }
+        other => panic!("expected generated mac rdp open file, got {other:?}"),
+    }
+}
+
 #[test]
 fn existing_rdp_profile_is_opened_without_rewriting_cache() {
     let cache = TempDir::new("rdp-existing");

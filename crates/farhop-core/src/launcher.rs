@@ -17,7 +17,7 @@ use crate::protocols::{
     build_anydesk_url, build_rdp_file_content, build_rustdesk_url, build_ssh_url, build_vnc_url,
     has_control_char, is_rdp_profile_path, normalize_anydesk_target, normalize_custom_url,
     normalize_rdp_profile_path, normalize_ssh_destination, normalize_username,
-    rustdesk_launch_target, ProtocolError,
+    parse_rdp_file_bytes, rustdesk_launch_target, split_host_and_port, ProtocolError,
 };
 
 /// Default age after which unused cached `.rdp` files are pruned.
@@ -456,6 +456,7 @@ fn resolve_rdp_path(
     target: &LaunchTarget,
     rdp_cache_dir: &Path,
 ) -> Result<(PathBuf, Option<PathBuf>), LaunchError> {
+    let connect_host = rdp_connect_host(target);
     if let Some(rdp_file) = target
         .rdp_file
         .as_deref()
@@ -468,13 +469,15 @@ fn resolve_rdp_path(
             return Err(LaunchError::InvalidRdpProfile);
         }
         let path = PathBuf::from(&normalized);
-        if !path.is_file() {
-            return Err(LaunchError::MissingRdpFile(normalized));
+        if should_open_saved_rdp_profile(&path, connect_host.as_deref()) {
+            if !path.is_file() {
+                return Err(LaunchError::MissingRdpFile(normalized));
+            }
+            return Ok((path, None));
         }
-        return Ok((path, None));
     }
 
-    let host = rdp_connect_host(target).ok_or(LaunchError::MissingRdpTarget)?;
+    let host = connect_host.ok_or(LaunchError::MissingRdpTarget)?;
     let cached = write_cached_rdp_file(
         rdp_cache_dir,
         &target.label,
@@ -483,6 +486,37 @@ fn resolve_rdp_path(
         target.username.as_deref(),
     )?;
     Ok((cached.clone(), Some(cached)))
+}
+
+/// Opens the saved profile unless a connect host differs from that profile.
+///
+/// Launching the profile endpoint itself keeps `target.host` equal to the
+/// profile address, so the original `.rdp` file still opens. A host override
+/// such as Connect via this IP supplies a different host and generates a cache
+/// file for that address instead.
+fn should_open_saved_rdp_profile(path: &Path, connect_host: Option<&str>) -> bool {
+    let Some(connect_host) = connect_host else {
+        return true;
+    };
+    let Ok(bytes) = fs::read(path) else {
+        return true;
+    };
+    match parse_rdp_file_bytes(&bytes).host {
+        Some(profile_host) => rdp_hosts_equal(&profile_host, connect_host),
+        None => false,
+    }
+}
+
+fn rdp_hosts_equal(left: &str, right: &str) -> bool {
+    let left_host = rdp_host_identity(left);
+    let right_host = rdp_host_identity(right);
+    !left_host.is_empty() && left_host.eq_ignore_ascii_case(&right_host)
+}
+
+fn rdp_host_identity(value: &str) -> String {
+    split_host_and_port(value)
+        .map(|(host, _)| host)
+        .unwrap_or_else(|| value.trim().to_string())
 }
 
 fn rdp_connect_host(target: &LaunchTarget) -> Option<String> {
