@@ -504,6 +504,7 @@ fn merge_saved_device(
     preferred_route: NetworkRoutePreference,
 ) -> Device {
     let mut device = saved.clone();
+    device.saved = true;
     if device.os_hint.is_none() {
         device.os_hint = first_os_hint(records);
     }
@@ -612,6 +613,7 @@ fn build_discovered_device(
         ip_addresses,
         created_at: last_seen.unwrap_or(0),
         updated_at: last_seen.unwrap_or(0),
+        saved: false,
     }
 }
 

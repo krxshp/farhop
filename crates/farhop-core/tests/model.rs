@@ -104,6 +104,7 @@ fn sample_device() -> Device {
         ip_addresses: vec!["100.64.0.10".to_string(), "192.0.2.10".to_string()],
         created_at: 1_704_067_200_000,
         updated_at: 1_704_067_200_000,
+        saved: true,
     }
 }
 
@@ -170,4 +171,12 @@ fn app_settings_default_matches_plan() {
     assert_eq!(settings.global_hotkey, "Option+Space");
     #[cfg(not(target_os = "macos"))]
     assert_eq!(settings.global_hotkey, "Alt+Space");
+}
+
+#[test]
+fn device_saved_defaults_to_false_when_missing_from_json() {
+    let mut value = serde_json::to_value(sample_device()).unwrap();
+    value.as_object_mut().unwrap().remove("saved");
+    let decoded: Device = serde_json::from_value(value).unwrap();
+    assert!(!decoded.saved);
 }

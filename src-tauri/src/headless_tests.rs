@@ -5,7 +5,8 @@ use std::sync::Mutex;
 
 use farhop_core::launcher::LaunchPlan;
 use farhop_core::model::{
-    Device, DeviceEndpoint, DeviceSource, OnlineStatus, OsHint, Protocol, RecentLaunch,
+    Device, DeviceEndpoint, DeviceSource, DiscoveryRecord, OnlineStatus, OsHint, Protocol,
+    RecentLaunch,
 };
 use farhop_core::secrets::MemorySecretStore;
 use uuid::Uuid;
@@ -56,6 +57,7 @@ fn sample_device(id: &str, name: &str, host: &str, pinned: bool) -> Device {
         ip_addresses: vec![host.to_string()],
         created_at: 1,
         updated_at: 1,
+        saved: true,
     }
 }
 
@@ -95,7 +97,60 @@ fn snapshot_includes_saved_device_from_isolated_dir() {
     let snapshot = state.snapshot().unwrap();
     assert_eq!(snapshot.devices.len(), 1);
     assert_eq!(snapshot.devices[0].display_name, "workstation");
+    assert!(snapshot.devices[0].saved);
     assert!(!snapshot.has_tailscale_api_token);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn snapshot_marks_persisted_discovered_devices_as_saved() {
+    let (state, dir) = temp_state();
+    state
+        .storage
+        .replace_discovery_cache(
+            DeviceSource::Tailscale,
+            &[DiscoveryRecord {
+                source: DeviceSource::Tailscale,
+                source_key: "node-lab-box".to_string(),
+                hostname: Some("lab-box".to_string()),
+                dns_name: Some("lab-box.example.ts.net".to_string()),
+                ip_addresses: vec!["100.64.0.22".to_string()],
+                os_hint: Some(OsHint::Windows),
+                online: true,
+                last_seen_at: Some(1),
+                services: vec!["rdp".to_string()],
+                ports: vec![3389],
+                tags: Vec::new(),
+            }],
+        )
+        .unwrap();
+    state.rebuild_from_storage().unwrap();
+    let discovered = state
+        .cached_devices()
+        .into_iter()
+        .find(|device| device.display_name == "lab-box")
+        .expect("discovered lab-box");
+    assert!(!discovered.saved);
+    assert!(discovered
+        .endpoints
+        .iter()
+        .all(|endpoint| endpoint.source == DeviceSource::Tailscale));
+
+    let mut persisted = discovered.clone();
+    persisted.pinned = true;
+    state.storage.upsert_device(&persisted).unwrap();
+    state.rebuild_from_storage().unwrap();
+    let saved = state
+        .cached_devices()
+        .into_iter()
+        .find(|device| device.id == persisted.id)
+        .expect("persisted lab-box");
+    assert!(saved.saved);
+    assert!(saved.pinned);
+    assert!(saved
+        .endpoints
+        .iter()
+        .all(|endpoint| endpoint.source == DeviceSource::Tailscale));
     let _ = std::fs::remove_dir_all(dir);
 }
 
