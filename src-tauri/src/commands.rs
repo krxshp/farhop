@@ -1,5 +1,8 @@
 //! Typed Tauri commands that delegate to `farhop-core` and shell state.
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
 use farhop_core::launcher::LaunchPlan;
 use farhop_core::model::{AppSettings, Device, DeviceSource, RecentLaunch};
 use farhop_core::protocols::parse_rdp_file_bytes;
@@ -31,24 +34,51 @@ pub struct GeneratedRdpLaunchFields {
     pub username: Option<String>,
 }
 
-fn looks_like_generated_rdp_cache(path: &str) -> bool {
-    let normalized = path.trim().replace('\\', "/").to_ascii_lowercase();
-    (normalized.ends_with(".rdp") || normalized.ends_with(".rdpw"))
-        && normalized.contains("/rdp-cache/")
+fn has_rdp_profile_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("rdp") || ext.eq_ignore_ascii_case("rdpw"))
 }
 
-#[tauri::command]
-pub fn read_generated_rdp_fields(path: String) -> Option<GeneratedRdpLaunchFields> {
-    if !looks_like_generated_rdp_cache(&path) {
+fn canonical_file_inside_dir(path: &Path, dir: &Path) -> Option<PathBuf> {
+    let canonical_dir = fs::canonicalize(dir).ok()?;
+    let canonical_file = fs::canonicalize(path).ok()?;
+    if !canonical_file.is_file() {
         return None;
     }
-    let bytes = std::fs::read(path.trim()).ok()?;
+    if canonical_file == canonical_dir || !canonical_file.starts_with(&canonical_dir) {
+        return None;
+    }
+    Some(canonical_file)
+}
+
+pub(crate) fn read_generated_rdp_fields_from_dir(
+    path: &str,
+    cache_dir: &Path,
+) -> Option<GeneratedRdpLaunchFields> {
+    let requested = Path::new(path.trim());
+    if path.trim().is_empty() || !has_rdp_profile_extension(requested) {
+        return None;
+    }
+    let canonical_file = canonical_file_inside_dir(requested, cache_dir)?;
+    if !has_rdp_profile_extension(&canonical_file) {
+        return None;
+    }
+    let bytes = fs::read(&canonical_file).ok()?;
     let fields = parse_rdp_file_bytes(&bytes);
     Some(GeneratedRdpLaunchFields {
         host: fields.host,
         port: fields.port,
         username: fields.username,
     })
+}
+
+#[tauri::command]
+pub fn read_generated_rdp_fields(
+    state: State<'_, AppState>,
+    path: String,
+) -> Option<GeneratedRdpLaunchFields> {
+    read_generated_rdp_fields_from_dir(&path, &state.rdp_cache_dir)
 }
 
 #[tauri::command]
@@ -413,4 +443,86 @@ fn apply_autostart(app: &AppHandle, enabled: bool) {
     } else {
         manager.disable()
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TempTree {
+        root: PathBuf,
+        cache: PathBuf,
+    }
+
+    impl Drop for TempTree {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn temp_tree() -> TempTree {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("farhop-rdp-fields-{nanos}"));
+        let cache = root.join("Farhop").join("rdp-cache");
+        fs::create_dir_all(&cache).expect("cache dir");
+        TempTree { root, cache }
+    }
+
+    fn write_office_pc_rdp(path: &Path) {
+        fs::write(
+            path,
+            "full address:s:192.0.2.10:3390\r\nusername:s:alex\r\nprompt for credentials:i:1\r\n",
+        )
+        .expect("write rdp");
+    }
+
+    #[test]
+    fn read_generated_rdp_fields_returns_fields_from_farhop_cache() {
+        let tree = temp_tree();
+        let generated = tree.cache.join("office-pc.rdp");
+        write_office_pc_rdp(&generated);
+
+        let fields = read_generated_rdp_fields_from_dir(
+            generated.to_str().expect("utf-8 path"),
+            &tree.cache,
+        )
+        .expect("generated cache file");
+
+        assert_eq!(fields.host.as_deref(), Some("192.0.2.10"));
+        assert_eq!(fields.port, Some(3390));
+        assert_eq!(fields.username.as_deref(), Some("alex"));
+    }
+
+    #[test]
+    fn path_that_only_contains_rdp_cache_text_elsewhere_is_rejected() {
+        let tree = temp_tree();
+        let outsider_dir = tree.root.join("other").join("rdp-cache");
+        fs::create_dir_all(&outsider_dir).expect("outsider dir");
+        let outsider = outsider_dir.join("office-pc.rdp");
+        write_office_pc_rdp(&outsider);
+
+        assert!(read_generated_rdp_fields_from_dir(
+            outsider.to_str().expect("utf-8 path"),
+            &tree.cache,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn cache_path_that_escapes_the_directory_returns_no_fields() {
+        let tree = temp_tree();
+        let escaped = tree.root.join("Farhop").join("office-pc.rdp");
+        write_office_pc_rdp(&escaped);
+        let traversal = tree.cache.join("..").join("office-pc.rdp");
+
+        assert!(read_generated_rdp_fields_from_dir(
+            traversal.to_str().expect("utf-8 path"),
+            &tree.cache,
+        )
+        .is_none());
+    }
 }
