@@ -1,5 +1,7 @@
 //! Pure Rust core for Farhop. This crate has no Tauri or GUI dependencies.
 
+pub mod importers;
+pub mod launcher;
 pub mod mdns;
 pub mod model;
 pub mod protocols;
