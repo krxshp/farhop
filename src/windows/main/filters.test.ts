@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { Device, DeviceEndpoint, RecentLaunch } from "../../lib/types";
+import type {
+  Device,
+  DeviceEndpoint,
+  DeviceSource,
+  RecentLaunch,
+} from "../../lib/types";
 import {
   addressKind,
   deviceHasSource,
+  filterAndSortDevices,
   isSavedDevice,
+  sourceCount,
   visibleRecents,
 } from "./filters";
 
@@ -174,6 +181,111 @@ describe("deviceHasSource", () => {
     expect(deviceHasSource(persistedDiscovered, "manual")).toBe(false);
     expect(deviceHasSource(persistedDiscovered, "tailscale")).toBe(true);
     expect(deviceHasSource(manual, "manual")).toBe(true);
+  });
+});
+
+function sourceEndpoint(
+  deviceId: string,
+  source: DeviceSource,
+  host: string,
+): DeviceEndpoint {
+  return {
+    id: `${deviceId}-${source}-${host}`,
+    device_id: deviceId,
+    protocol: source === "rdp_file" ? "rdp" : "ssh",
+    host,
+    port: source === "rdp_file" ? 3389 : 22,
+    username: source === "rdp_file" ? null : "demo",
+    rdp_file_path: source === "rdp_file" ? "C:\\\\lab\\\\lab-box.rdp" : null,
+    rustdesk_id: null,
+    anydesk_id: null,
+    custom_url: null,
+    ssh_alias: source === "ssh_config" ? "lab-box" : null,
+    source,
+    source_key: `${source}:${host}`,
+    is_primary: true,
+  };
+}
+
+describe("sourceCount", () => {
+  const labBox = discoveredDevice({
+    id: "dev-lab-box",
+    display_name: "lab-box",
+    ip_addresses: ["100.64.0.22", "192.0.2.10"],
+    endpoints: [
+      sourceEndpoint("dev-lab-box", "tailscale", "100.64.0.22"),
+      sourceEndpoint("dev-lab-box", "mdns", "192.0.2.10"),
+      sourceEndpoint("dev-lab-box", "ssh_config", "192.0.2.10"),
+    ],
+  });
+  const hiddenPeer = discoveredDevice({
+    id: "dev-hidden-peer",
+    display_name: "hidden-peer",
+    hidden: true,
+    ip_addresses: ["192.0.2.90"],
+    endpoints: [
+      sourceEndpoint("dev-hidden-peer", "tailscale", "192.0.2.90"),
+      sourceEndpoint("dev-hidden-peer", "mdns", "192.0.2.90"),
+    ],
+  });
+  const savedBox = discoveredDevice({
+    id: "dev-saved-box",
+    display_name: "saved-box",
+    ip_addresses: ["192.0.2.25"],
+    endpoints: [sourceEndpoint("dev-saved-box", "manual", "192.0.2.25")],
+  });
+  const hiddenSaved = discoveredDevice({
+    id: "dev-hidden-saved",
+    display_name: "hidden-saved",
+    hidden: true,
+    ip_addresses: ["192.0.2.26"],
+    endpoints: [sourceEndpoint("dev-hidden-saved", "manual", "192.0.2.26")],
+  });
+  const devices = [labBox, hiddenPeer, savedBox, hiddenSaved];
+
+  it("counts reconciled machines for a source instead of raw provider totals", () => {
+    expect(sourceCount(devices, "tailscale")).toBe(1);
+    expect(sourceCount(devices, "mdns")).toBe(1);
+    expect(sourceCount(devices, "ssh_config")).toBe(1);
+    expect(sourceCount(devices, "manual")).toBe(1);
+    expect(
+      filterAndSortDevices(
+        devices,
+        { kind: "source", source: "tailscale" },
+        "",
+        [],
+        "default",
+        false,
+      ),
+    ).toHaveLength(sourceCount(devices, "tailscale"));
+  });
+
+  it("excludes hidden-peer unless Show hidden machines is on", () => {
+    expect(sourceCount(devices, "tailscale", false)).toBe(1);
+    expect(sourceCount(devices, "mdns", false)).toBe(1);
+    expect(sourceCount(devices, "manual", false)).toBe(1);
+
+    expect(sourceCount(devices, "tailscale", true)).toBe(2);
+    expect(sourceCount(devices, "mdns", true)).toBe(2);
+    expect(sourceCount(devices, "manual", true)).toBe(2);
+    expect(
+      filterAndSortDevices(
+        devices,
+        { kind: "source", source: "tailscale" },
+        "",
+        [],
+        "default",
+        true,
+      ),
+    ).toHaveLength(sourceCount(devices, "tailscale", true));
+  });
+
+  it("counts a merged lab-box once for each source it belongs to", () => {
+    expect(sourceCount([labBox], "tailscale")).toBe(1);
+    expect(sourceCount([labBox], "mdns")).toBe(1);
+    expect(sourceCount([labBox], "ssh_config")).toBe(1);
+    expect(sourceCount([labBox], "rdp_file")).toBe(0);
+    expect(sourceCount([labBox], "manual")).toBe(0);
   });
 });
 
