@@ -24,10 +24,11 @@ describe("App", () => {
     window.location.hash = "#quick";
     render(<App />);
 
-    expect(screen.getByText("Quick Switcher")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Farhop" })).toBeInTheDocument();
-    expect(await screen.findByTestId("ping-status")).toHaveTextContent(
-      "App 0.1.0, core 0.1.0",
-    );
+    expect(
+      screen.getByRole("combobox", {
+        name: "Search devices or enter a connection target",
+      }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("workstation")).toBeInTheDocument();
   });
 });
