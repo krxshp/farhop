@@ -1,0 +1,21 @@
+//! Pure Rust core for Farhop. This crate has no Tauri or GUI dependencies.
+
+pub mod model;
+
+pub use model::*;
+
+/// Returns the `farhop-core` crate version.
+pub fn core_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn core_version_matches_package() {
+        assert_eq!(core_version(), env!("CARGO_PKG_VERSION"));
+        assert!(!core_version().is_empty());
+    }
+}
