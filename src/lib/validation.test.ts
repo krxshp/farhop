@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Device, RecentLaunch } from "./types";
 import {
   customUrlHasEmbeddedSecretWarning,
@@ -188,7 +188,51 @@ describe("MAC and tag helpers", () => {
   });
 });
 
+type NodeFs = {
+  mkdtempSync: (prefix: string) => string;
+  mkdirSync: (path: string) => void;
+  writeFileSync: (path: string, data: string, encoding: string) => void;
+  rmSync: (
+    path: string,
+    options: { recursive: boolean; force: boolean },
+  ) => void;
+};
+
+function nodeBuiltin<T>(id: string): T {
+  const runtime = globalThis as typeof globalThis & {
+    process: { getBuiltinModule: (moduleId: string) => T };
+  };
+  return runtime.process.getBuiltinModule(id);
+}
+
+function joinPath(...parts: string[]): string {
+  return parts.join("/").replace(/\\/g, "/");
+}
+
 describe("save as device seeding", () => {
+  const tempDirs: string[] = [];
+  const fs = nodeBuiltin<NodeFs>("node:fs");
+  const tmpdir = nodeBuiltin<{ tmpdir: () => string }>("node:os").tmpdir();
+
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop();
+      if (dir) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  function writeGeneratedRdp(contents: string): string {
+    const dir = fs.mkdtempSync(joinPath(tmpdir, "farhop-rdp-"));
+    tempDirs.push(dir);
+    const cacheDir = joinPath(dir, "rdp-cache");
+    fs.mkdirSync(cacheDir);
+    const path = joinPath(cacheDir, "office-pc.rdp");
+    fs.writeFileSync(path, contents, "utf8");
+    return path;
+  }
+
   it("pre-fills a draft from a discovered device", () => {
     const draft = seedDraftFromDevice(sampleDevice);
     expect(draft.display_name).toBe("Lab Box");
@@ -609,5 +653,85 @@ describe("save as device seeding", () => {
     expect(draft.endpoints[0]?.host).toBe("192.0.2.10");
     expect(draft.endpoints[0]?.port).toBe("22");
     expect(draft.endpoints[0]?.username).toBe("");
+  });
+
+  it("seeds Host, Port, and Username from a legacy RDP LaunchPlan generated file", () => {
+    const generated = writeGeneratedRdp(
+      "full address:s:192.0.2.10:3390\r\nusername:s:alex\r\nprompt for credentials:i:1\r\n",
+    );
+    const draft = seedDraftFromRecent({
+      id: "recent-legacy-rdp",
+      device_id: null,
+      label: "Office PC",
+      protocol: "rdp",
+      target_key: "rdp:192.0.2.10",
+      payload_json: JSON.stringify({
+        kind: "command",
+        program: "mstsc.exe",
+        args: [generated],
+        generated_rdp_file: generated,
+        host: "should-not-use.example.test",
+        username: "demo",
+        port: 3389,
+      }),
+      launched_at: 22,
+    });
+    expect(draft.endpoints[0]?.host).toBe("192.0.2.10");
+    expect(draft.endpoints[0]?.port).toBe("3390");
+    expect(draft.endpoints[0]?.username).toBe("alex");
+    expect(draft.endpoints[0]?.rdp_file_path).toBe("");
+    expect(JSON.stringify(draft)).not.toMatch(/password/i);
+  });
+
+  it("still seeds the recorded host when a legacy RDP generated file is gone", () => {
+    const missing = joinPath(
+      tmpdir,
+      "farhop-rdp-missing",
+      "rdp-cache",
+      "office-pc.rdp",
+    );
+    const draft = seedDraftFromRecent({
+      id: "recent-legacy-rdp-missing",
+      device_id: null,
+      label: "Office PC",
+      protocol: "rdp",
+      target_key: "rdp:192.0.2.10",
+      payload_json: JSON.stringify({
+        kind: "command",
+        program: "mstsc.exe",
+        args: [missing],
+        generated_rdp_file: missing,
+        host: "should-not-use.example.test",
+        username: "demo",
+      }),
+      launched_at: 23,
+    });
+    expect(draft.endpoints[0]?.host).toBe("192.0.2.10");
+    expect(draft.endpoints[0]?.port).toBe("3389");
+    expect(draft.endpoints[0]?.username).toBe("");
+    expect(draft.endpoints[0]?.rdp_file_path).toBe("");
+  });
+
+  it("does not copy a password from a legacy RDP generated file", () => {
+    const generated = writeGeneratedRdp(
+      "full address:s:192.0.2.10\r\nusername:s:alex\r\npassword 51:b:01000000\r\nprompt for credentials:i:1\r\n",
+    );
+    const draft = seedDraftFromRecent({
+      id: "recent-legacy-rdp-secret",
+      device_id: null,
+      label: "Office PC",
+      protocol: "rdp",
+      target_key: "rdp:192.0.2.10",
+      payload_json: JSON.stringify({
+        kind: "command",
+        program: "mstsc.exe",
+        args: [generated],
+        generated_rdp_file: generated,
+      }),
+      launched_at: 24,
+    });
+    expect(draft.endpoints[0]?.username).toBe("alex");
+    expect(JSON.stringify(draft)).not.toMatch(/password/i);
+    expect(JSON.stringify(draft)).not.toContain("01000000");
   });
 });

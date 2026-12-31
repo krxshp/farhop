@@ -1,13 +1,15 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
-import { upsertDevice } from "../lib/ipc";
+import { readGeneratedRdpFields, upsertDevice } from "../lib/ipc";
 import type { Device, OsHint, Protocol, RecentLaunch } from "../lib/types";
 import {
+  applyGeneratedRdpLaunchFields,
   customUrlHasEmbeddedSecretWarning,
   defaultPortForProtocol,
   deviceFormHasErrors,
   draftToDevice,
   emptyDeviceDraft,
   emptyEndpointDraft,
+  generatedRdpCachePathFromRecent,
   isRecentLaunch,
   normalizeTags,
   protocolLabel,
@@ -116,6 +118,41 @@ export default function DeviceFormModal({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  useEffect(() => {
+    if (mode !== "add" || !seed || !isRecentLaunch(seed)) {
+      return;
+    }
+    const generatedPath = generatedRdpCachePathFromRecent(seed);
+    if (!generatedPath) {
+      return;
+    }
+    let cancelled = false;
+    void readGeneratedRdpFields(generatedPath).then((fields) => {
+      if (cancelled || !fields) {
+        return;
+      }
+      setDraft((current) => {
+        const endpoint = current.endpoints[0];
+        if (!endpoint || endpoint.protocol !== "rdp") {
+          return current;
+        }
+        const next = { ...endpoint };
+        applyGeneratedRdpLaunchFields(next, {
+          host: fields.host?.trim() ?? "",
+          port:
+            typeof fields.port === "number" && fields.port > 0
+              ? String(fields.port)
+              : "",
+          username: fields.username?.trim() ?? "",
+        });
+        return { ...current, endpoints: [next, ...current.endpoints.slice(1)] };
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, seed, sourceKey]);
 
   const currentNickname = mode === "edit" ? (device?.nickname ?? null) : null;
 
