@@ -337,6 +337,16 @@ jobs:
             src-tauri/target/**/bundle/**/*.AppImage
             src-tauri/target/**/bundle/**/*.AppImage.sig
             src-tauri/target/**/bundle/**/*.deb
+            target/**/bundle/**/*.dmg
+            target/**/bundle/**/*.app.tar.gz
+            target/**/bundle/**/*.app.tar.gz.sig
+            target/**/bundle/**/*.exe
+            target/**/bundle/**/*.exe.sig
+            target/**/bundle/**/*.msi
+            target/**/bundle/**/*.msi.sig
+            target/**/bundle/**/*.AppImage
+            target/**/bundle/**/*.AppImage.sig
+            target/**/bundle/**/*.deb
 
   checksums:
     name: checksums
