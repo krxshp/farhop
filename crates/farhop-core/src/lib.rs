@@ -2,6 +2,7 @@
 
 pub mod model;
 pub mod storage;
+pub mod tailscale_cli;
 
 pub use model::*;
 
