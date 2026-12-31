@@ -13,7 +13,7 @@ use farhop_core::launcher::{
 use farhop_core::model::{
     AppSettings, Device, DeviceEndpoint, DeviceSource, OnlineStatus, Protocol, RustDeskUriStyle,
 };
-use farhop_core::protocols::build_rdp_file_content;
+use farhop_core::protocols::{build_rdp_file_content, detect_direct_query};
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -1011,6 +1011,46 @@ fn windows_spawn_flags_keep_gui_launches_detached() {
         windows_spawn_mode_for_plan(&file),
         WindowsSpawnMode::Detached
     );
+}
+
+#[test]
+fn rdp_direct_query_builds_rdp_plan_not_a_url() {
+    let connection = detect_direct_query("rdp://alex@192.0.2.10:3389", None).unwrap();
+    assert_eq!(connection.protocol, Protocol::Rdp);
+    assert!(connection.custom_url.is_none());
+
+    let target = LaunchTarget {
+        label: connection.label,
+        protocol: connection.protocol,
+        host: connection.host,
+        port: connection.port,
+        username: connection.username,
+        rdp_file: None,
+        rustdesk_id: connection.rustdesk_id,
+        anydesk_id: connection.anydesk_id,
+        custom_url: connection.custom_url,
+        ssh_alias: None,
+    };
+    let cache = TempDir::new("rdp-direct-query");
+    let plan = plan_for(&target, None, &settings(), TargetOs::Windows, &cache.path);
+    match plan {
+        LaunchPlan::OpenUri { uri, .. } => {
+            panic!("rdp:// must launch RDP, not a browser URL: {uri}")
+        }
+        LaunchPlan::Command {
+            program,
+            generated_rdp_file,
+            ..
+        } => {
+            assert_eq!(program, "mstsc.exe");
+            let path = generated_rdp_file.expect("generated rdp");
+            let content = fs::read_to_string(path).expect("read generated rdp");
+            assert!(content.contains("full address:s:192.0.2.10:3389"));
+            assert!(content.contains("username:s:alex"));
+            assert!(!content.to_ascii_lowercase().contains("password"));
+        }
+        other => panic!("expected Windows RDP command, got {other:?}"),
+    }
 }
 
 #[test]

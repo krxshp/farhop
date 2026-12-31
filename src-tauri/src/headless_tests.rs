@@ -263,6 +263,30 @@ fn tray_direct_recent_keeps_recorded_protocol_and_host_port() {
 }
 
 #[test]
+fn dry_run_rdp_direct_query_launches_rdp_not_a_url() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(DRY_RUN_ENV, "1");
+    let (state, dir) = temp_state();
+    let plan = state
+        .launch_direct_query("rdp://alex@192.0.2.10:3389", None)
+        .unwrap();
+    assert!(
+        !matches!(plan, LaunchPlan::OpenUri { .. }),
+        "rdp:// must launch RDP, not a browser URL"
+    );
+    assert!(matches!(
+        plan,
+        LaunchPlan::Command { .. } | LaunchPlan::OpenFile { .. }
+    ));
+    let recents = state.storage.list_recents(10).unwrap();
+    std::env::remove_var(DRY_RUN_ENV);
+    assert_eq!(recents.len(), 1);
+    assert_eq!(recents[0].protocol, Protocol::Rdp);
+    assert_eq!(recents[0].label, "alex@192.0.2.10");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn tray_menu_model_lists_hotkey_pinned_and_recent() {
     let devices = vec![
         sample_device("dev-1", "workstation", "100.64.0.10", true),
