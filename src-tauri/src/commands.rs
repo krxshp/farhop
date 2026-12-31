@@ -191,8 +191,9 @@ pub fn launch_direct_query(
 pub fn copy_ssh_command(
     state: State<'_, AppState>,
     device_id: String,
+    host_override: Option<String>,
 ) -> Result<Option<String>, String> {
-    state.copy_ssh_command(&device_id)
+    state.copy_ssh_command(&device_id, host_override.as_deref())
 }
 
 #[tauri::command]
@@ -222,8 +223,11 @@ pub async fn wait_until_device_reachable(
 pub async fn probe_device_ports(
     state: State<'_, AppState>,
     device_id: String,
+    host_override: Option<String>,
 ) -> Result<Vec<PortProbeResult>, String> {
-    state.probe_device_ports(&device_id).await
+    state
+        .probe_device_ports(&device_id, host_override.as_deref())
+        .await
 }
 
 #[tauri::command]
