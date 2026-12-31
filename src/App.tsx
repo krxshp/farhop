@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ping, type PingResponse } from "./lib/ipc";
+import { subscribeAppEvents } from "./lib/events";
+import { getSnapshot } from "./lib/ipc";
+import { useThemeEffect } from "./lib/theme";
+import MainWindow from "./windows/main/MainWindow";
 import QuickSwitcher from "./windows/quick-switcher/QuickSwitcher";
-
-const TAGLINE = "Every machine you own, one hop away.";
 
 function viewFromHash(hash: string): "main" | "quick" {
   return hash.replace(/^#/, "") === "quick" ? "quick" : "main";
@@ -12,8 +13,9 @@ export default function App() {
   const [view, setView] = useState<"main" | "quick">(() =>
     viewFromHash(window.location.hash),
   );
-  const [status, setStatus] = useState<PingResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [theme, setTheme] = useState("system");
+
+  useThemeEffect(theme);
 
   useEffect(() => {
     const onHashChange = () => setView(viewFromHash(window.location.hash));
@@ -23,40 +25,47 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    ping()
-      .then((response) => {
+    getSnapshot()
+      .then((snapshot) => {
         if (!cancelled) {
-          setStatus(response);
+          setTheme(snapshot.settings.theme);
         }
       })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Ping failed");
-        }
+      .catch(() => {
+        // Theme stays at the system default if the snapshot is unavailable.
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const pingLabel = error
-    ? `Ping failed: ${error}`
-    : status
-      ? `App ${status.appVersion}, core ${status.coreVersion}`
-      : "Checking core...";
+  useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    void subscribeAppEvents({
+      "farhop://devices-updated": () => {
+        void getSnapshot().then((snapshot) => {
+          if (!cancelled) {
+            setTheme(snapshot.settings.theme);
+          }
+        });
+      },
+    }).then((stop) => {
+      if (cancelled) {
+        stop();
+        return;
+      }
+      unsubscribe = stop;
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, []);
 
   if (view === "quick") {
     return <QuickSwitcher />;
   }
 
-  return (
-    <main className="flex min-h-screen flex-col bg-slate-950 px-8 py-10 text-slate-100">
-      <p className="text-xs uppercase tracking-[0.2em] text-teal-300">Farhop</p>
-      <h1 className="mt-3 text-4xl font-semibold">Farhop</h1>
-      <p className="mt-2 max-w-xl text-lg text-slate-300">{TAGLINE}</p>
-      <p className="mt-8 text-sm text-slate-400" data-testid="ping-status">
-        {pingLabel}
-      </p>
-    </main>
-  );
+  return <MainWindow />;
 }
