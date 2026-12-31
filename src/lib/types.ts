@@ -72,6 +72,7 @@ export type DiscoveryRecord = {
   services: string[];
   ports: number[];
   tags: string[];
+  username: string | null;
 };
 
 export type ProviderStatus = {

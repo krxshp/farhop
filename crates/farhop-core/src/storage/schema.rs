@@ -4,7 +4,7 @@ use rusqlite::Connection;
 
 use super::error::StorageError;
 
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 
 const MIGRATION_V1: &str = r#"
 CREATE TABLE devices (
@@ -124,6 +124,12 @@ CREATE INDEX IF NOT EXISTS idx_recent_launches_launched_at
     ON recent_launches (launched_at DESC);
 "#;
 
+/// SSH config and RDP profiles can carry a username. Persist it with the rest of
+/// the discovery snapshot so host-override launches and Save as Device keep it.
+const MIGRATION_V3: &str = r#"
+ALTER TABLE discovery_cache ADD COLUMN username TEXT;
+"#;
+
 pub(crate) fn migrate(conn: &Connection) -> Result<(), StorageError> {
     let mut version: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if version > SCHEMA_VERSION {
@@ -136,6 +142,11 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), StorageError> {
     }
     if version < 2 {
         conn.execute_batch(MIGRATION_V2)?;
+        conn.pragma_update(None, "user_version", 2)?;
+        version = 2;
+    }
+    if version < 3 {
+        conn.execute_batch(MIGRATION_V3)?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     Ok(())

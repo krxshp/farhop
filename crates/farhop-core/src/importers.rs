@@ -72,6 +72,7 @@ impl SshConfigHost {
             services: vec!["ssh".to_string()],
             ports: self.port.into_iter().collect(),
             tags: Vec::new(),
+            username: self.username.clone(),
         }
     }
 
@@ -116,6 +117,7 @@ impl RdpProfile {
             services: vec!["rdp".to_string()],
             ports: self.port.into_iter().collect(),
             tags: Vec::new(),
+            username: self.username.clone(),
         }
     }
 
