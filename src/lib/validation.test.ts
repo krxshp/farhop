@@ -542,7 +542,7 @@ describe("save as device seeding", () => {
     );
   });
 
-  it("still seeds older LaunchPlan recents from target_key", () => {
+  it("seeds Host, Port, and Username from a legacy SSH LaunchPlan command", () => {
     const draft = seedDraftFromRecent({
       id: "recent-legacy-ssh",
       device_id: null,
@@ -556,9 +556,55 @@ describe("save as device seeding", () => {
         generated_rdp_file: null,
         host: "should-not-use.example.test",
         username: "demo",
-        port: 2222,
+        port: 3390,
       }),
       launched_at: 19,
+    });
+    expect(draft.endpoints[0]?.host).toBe("192.0.2.10");
+    expect(draft.endpoints[0]?.port).toBe("2222");
+    expect(draft.endpoints[0]?.username).toBe("alex");
+    expect(draft.endpoints[0]?.ssh_alias).toBe("");
+  });
+
+  it("seeds Host, Port, and Username from wrapped Windows SSH LaunchPlan args", () => {
+    const draft = seedDraftFromRecent({
+      id: "recent-legacy-ssh-wt",
+      device_id: null,
+      label: "Legacy SSH",
+      protocol: "ssh",
+      target_key: "ssh:192.0.2.10",
+      payload_json: JSON.stringify({
+        kind: "command",
+        program: "wt.exe",
+        args: ["new-tab", "--", "ssh", "-p", "2222", "alex@192.0.2.10"],
+        generated_rdp_file: null,
+        host: "should-not-use.example.test",
+        username: "demo",
+      }),
+      launched_at: 20,
+    });
+    expect(draft.endpoints[0]?.host).toBe("192.0.2.10");
+    expect(draft.endpoints[0]?.port).toBe("2222");
+    expect(draft.endpoints[0]?.username).toBe("alex");
+  });
+
+  it("still ignores extra LaunchPlan username fields when command args have no user", () => {
+    const draft = seedDraftFromRecent({
+      id: "recent-legacy-ssh-host-only",
+      device_id: null,
+      label: "Legacy SSH",
+      protocol: "ssh",
+      target_key: "ssh:192.0.2.10",
+      payload_json: JSON.stringify({
+        kind: "command",
+        program: "ssh",
+        args: ["192.0.2.10"],
+        generated_rdp_file: null,
+        host: "should-not-use.example.test",
+        username: "demo",
+        port: 2222,
+      }),
+      launched_at: 21,
     });
     expect(draft.endpoints[0]?.host).toBe("192.0.2.10");
     expect(draft.endpoints[0]?.port).toBe("22");
