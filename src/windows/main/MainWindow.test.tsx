@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dispatchMockAppEvent } from "../../lib/events";
 import {
   getSnapshot,
+  launchDevice,
   listDevices,
   resetMockBackend,
   seedMockDevice,
@@ -229,6 +230,162 @@ describe("MainWindow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Recents" }));
     expect(await screen.findByTestId("recents-list")).toBeInTheDocument();
     expect(screen.getAllByText("lab-node").length).toBeGreaterThan(0);
+  });
+
+  it("filters Recents from the Search machines box", async () => {
+    await upsertDevice(
+      extraDevice({
+        id: "dev-lab-box",
+        nickname: "lab-box",
+        display_name: "lab-box",
+        default_protocol: "ssh",
+        ip_addresses: ["100.64.0.22"],
+        endpoints: [
+          {
+            id: "ep-lab-box-ssh",
+            device_id: "dev-lab-box",
+            protocol: "ssh",
+            host: "100.64.0.22",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "manual",
+            source_key: null,
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await upsertDevice(
+      extraDevice({
+        id: "dev-office-nas",
+        nickname: "office-nas",
+        display_name: "office-nas",
+        default_protocol: "rdp",
+        os_hint: "windows",
+        ip_addresses: ["192.0.2.10"],
+        endpoints: [
+          {
+            id: "ep-office-nas-rdp",
+            device_id: "dev-office-nas",
+            protocol: "rdp",
+            host: "192.0.2.10",
+            port: 3389,
+            username: null,
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "manual",
+            source_key: null,
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await launchDevice("dev-lab-box");
+    await launchDevice("dev-office-nas");
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("button", { name: "Recents" }));
+    const recentsList = await screen.findByTestId("recents-list");
+    const sidebarRecents = await screen.findByTestId("sidebar-recents");
+    expect(recentsList).toHaveTextContent("lab-box");
+    expect(recentsList).toHaveTextContent("office-nas");
+    expect(recentsList).toHaveTextContent("workstation");
+    expect(sidebarRecents).toHaveTextContent("lab-box");
+    expect(sidebarRecents).toHaveTextContent("office-nas");
+    expect(sidebarRecents).toHaveTextContent("workstation");
+
+    const search = screen.getByRole("searchbox", { name: "Search machines" });
+    fireEvent.change(search, { target: { value: "lab-box" } });
+    expect(recentsList).toHaveTextContent("lab-box");
+    expect(recentsList).not.toHaveTextContent("office-nas");
+    expect(recentsList).not.toHaveTextContent("workstation");
+    expect(sidebarRecents).toHaveTextContent("lab-box");
+    expect(sidebarRecents).not.toHaveTextContent("office-nas");
+    expect(sidebarRecents).not.toHaveTextContent("workstation");
+
+    fireEvent.change(search, { target: { value: "192.0.2.10" } });
+    expect(recentsList).toHaveTextContent("office-nas");
+    expect(recentsList).not.toHaveTextContent("lab-box");
+    expect(sidebarRecents).toHaveTextContent("office-nas");
+    expect(sidebarRecents).not.toHaveTextContent("lab-box");
+
+    fireEvent.change(search, { target: { value: "RDP" } });
+    expect(recentsList).toHaveTextContent("workstation");
+    expect(recentsList).toHaveTextContent("office-nas");
+    expect(recentsList).not.toHaveTextContent("lab-box");
+
+    fireEvent.change(search, { target: { value: "" } });
+    expect(recentsList).toHaveTextContent("lab-box");
+    expect(recentsList).toHaveTextContent("office-nas");
+    expect(recentsList).toHaveTextContent("workstation");
+    expect(sidebarRecents).toHaveTextContent("lab-box");
+    expect(sidebarRecents).toHaveTextContent("office-nas");
+    expect(sidebarRecents).toHaveTextContent("workstation");
+  });
+
+  it("keeps hidden recents hidden while Search machines filters Recents", async () => {
+    const { launchDirectQuery } = await import("../../lib/ipc");
+    await upsertDevice(
+      extraDevice({
+        id: "dev-hidden-peer",
+        display_name: "hidden-peer",
+        nickname: "hidden-peer",
+        hidden: true,
+        ip_addresses: ["192.0.2.10"],
+        endpoints: [
+          {
+            id: "ep-hidden-peer-ssh",
+            device_id: "dev-hidden-peer",
+            protocol: "ssh",
+            host: "192.0.2.10",
+            port: 22,
+            username: "demo",
+            rdp_file_path: null,
+            rustdesk_id: null,
+            anydesk_id: null,
+            custom_url: null,
+            ssh_alias: null,
+            source: "mdns",
+            source_key: "hidden-peer.local",
+            is_primary: true,
+          },
+        ],
+      }),
+    );
+    await launchDevice("dev-hidden-peer", "ssh");
+    await launchDirectQuery("192.0.2.10", "ssh");
+    await renderMainWindow();
+
+    fireEvent.click(screen.getByRole("button", { name: "Recents" }));
+    const recentsList = await screen.findByTestId("recents-list");
+    const sidebarRecents = await screen.findByTestId("sidebar-recents");
+    const search = screen.getByRole("searchbox", { name: "Search machines" });
+
+    expect(recentsList).not.toHaveTextContent("hidden-peer");
+    expect(recentsList).toHaveTextContent("192.0.2.10");
+    expect(sidebarRecents).not.toHaveTextContent("hidden-peer");
+    expect(sidebarRecents).toHaveTextContent("192.0.2.10");
+
+    fireEvent.change(search, { target: { value: "192.0.2.10" } });
+    expect(recentsList).not.toHaveTextContent("hidden-peer");
+    expect(recentsList).toHaveTextContent("192.0.2.10");
+    expect(sidebarRecents).not.toHaveTextContent("hidden-peer");
+    expect(sidebarRecents).toHaveTextContent("192.0.2.10");
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Show hidden machines" }),
+    );
+    fireEvent.change(search, { target: { value: "hidden-peer" } });
+    expect(recentsList).toHaveTextContent("hidden-peer");
+    expect(sidebarRecents).toHaveTextContent("hidden-peer");
   });
 
   it("filters with search and inspects addresses and endpoints", async () => {
