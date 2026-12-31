@@ -10,6 +10,7 @@ use farhop_core::model::{
 use farhop_core::secrets::MemorySecretStore;
 use uuid::Uuid;
 
+use crate::smoke::{smoke_test_enabled, SMOKE_TEST_ENV};
 use crate::state::{resolve_data_dir, AppState, DATA_DIR_ENV, DRY_RUN_ENV};
 use crate::tray::build_tray_menu_model;
 
@@ -56,6 +57,15 @@ fn sample_device(id: &str, name: &str, host: &str, pinned: bool) -> Device {
         created_at: 1,
         updated_at: 1,
     }
+}
+
+#[test]
+fn smoke_test_flag_is_detected() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    std::env::set_var(SMOKE_TEST_ENV, "1");
+    let enabled = smoke_test_enabled();
+    std::env::remove_var(SMOKE_TEST_ENV);
+    assert!(enabled);
 }
 
 #[test]
