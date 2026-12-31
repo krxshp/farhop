@@ -447,6 +447,63 @@ fn ssh_config_only_device_has_unknown_online_status() {
 }
 
 #[test]
+fn ssh_config_reconcile_leaves_empty_port_unset() {
+    let discovered = vec![
+        with_username(
+            with_ips(
+                discovery(DeviceSource::SshConfig, "lab-jump", "192.0.2.10"),
+                &["192.0.2.10"],
+            ),
+            "alex",
+        ),
+        with_username(
+            with_services(
+                with_ips(
+                    discovery(DeviceSource::SshConfig, "lab-box", "192.0.2.11"),
+                    &["192.0.2.11"],
+                ),
+                &["ssh"],
+                &[2222],
+            ),
+            "alex",
+        ),
+        with_username(
+            with_ips(
+                discovery(DeviceSource::RdpFile, "C:/rdp/office.rdp", "192.0.2.20"),
+                &["192.0.2.20"],
+            ),
+            "alex",
+        ),
+    ];
+    let devices = reconcile_devices(&[], &discovered, &[], NetworkRoutePreference::Auto);
+
+    let jump = find_by_id(&devices, "discovered:ssh_config:lab-jump");
+    let jump_endpoint = jump
+        .endpoints
+        .iter()
+        .find(|endpoint| endpoint.protocol == Protocol::Ssh)
+        .expect("ssh endpoint");
+    assert_eq!(jump_endpoint.ssh_alias.as_deref(), Some("lab-jump"));
+    assert_eq!(jump_endpoint.port, None);
+
+    let custom = find_by_id(&devices, "discovered:ssh_config:lab-box");
+    let custom_endpoint = custom
+        .endpoints
+        .iter()
+        .find(|endpoint| endpoint.protocol == Protocol::Ssh)
+        .expect("ssh endpoint");
+    assert_eq!(custom_endpoint.port, Some(2222));
+
+    let rdp = find_by_id(&devices, "discovered:rdp_file:C:/rdp/office.rdp");
+    let rdp_endpoint = rdp
+        .endpoints
+        .iter()
+        .find(|endpoint| endpoint.protocol == Protocol::Rdp)
+        .expect("rdp endpoint");
+    assert_eq!(rdp_endpoint.port, Some(3389));
+}
+
+#[test]
 fn preferred_route_orders_tailscale_lan_and_auto() {
     let discovered = vec![
         with_services(
