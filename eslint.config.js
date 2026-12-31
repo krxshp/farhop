@@ -13,6 +13,9 @@ export default tseslint.config(
       "src-tauri/target",
       "src-tauri/gen",
       "node_modules",
+      "playwright-report",
+      "test-results",
+      "blob-report",
     ],
   },
   js.configs.recommended,
@@ -36,6 +39,14 @@ export default tseslint.config(
         "warn",
         { allowConstantExport: true },
       ],
+    },
+  },
+  {
+    files: ["playwright.config.ts", "e2e/**/*.ts"],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
     },
   },
 );

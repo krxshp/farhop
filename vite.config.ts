@@ -12,9 +12,14 @@ export default defineConfig({
       ignored: ["**/src-tauri/**"],
     },
   },
+  preview: {
+    port: 4173,
+    strictPort: true,
+  },
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     css: true,
+    exclude: ["e2e/**", "node_modules/**", "dist/**"],
   },
 });
