@@ -2,6 +2,7 @@
 
 pub mod model;
 pub mod protocols;
+pub mod reconciler;
 pub mod secrets;
 pub mod storage;
 pub mod tailscale_api;
