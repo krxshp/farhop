@@ -583,8 +583,7 @@ impl AppState {
         let endpoint = device
             .endpoints
             .iter()
-            .find(|endpoint| endpoint.protocol == Protocol::Ssh)
-            .or_else(|| device.endpoints.iter().find(|endpoint| endpoint.is_primary));
+            .find(|endpoint| endpoint.protocol == Protocol::Ssh);
         let Some(endpoint) = endpoint else {
             return Ok(None);
         };

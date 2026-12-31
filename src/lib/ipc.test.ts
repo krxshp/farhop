@@ -69,6 +69,16 @@ describe("mock backend", () => {
     ]);
   });
 
+  it("returns no SSH command when the machine has no SSH endpoint", async () => {
+    const devices = await listDevices();
+    const workstation = devices[0]!;
+    await expect(copySshCommand(workstation.id)).resolves.toBeNull();
+    await expect(
+      copySshCommand(workstation.id, "192.0.2.10"),
+    ).resolves.toBeNull();
+    await expect(copySshCommand(devices[1]!.id)).resolves.toBeNull();
+  });
+
   it("returns a snapshot and records a dry-run launch", async () => {
     const snapshot = await getSnapshot();
     expect(snapshot.devices).toHaveLength(3);
