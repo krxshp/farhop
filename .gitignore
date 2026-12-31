@@ -1,0 +1,21 @@
+# Dependencies and build output
+node_modules/
+dist/
+target/
+.DS_Store
+*.log
+*.local
+
+# Frontend
+dist-ssr/
+coverage/
+
+# Editor
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
