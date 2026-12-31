@@ -17,7 +17,8 @@ use crate::protocols::{
     build_anydesk_url, build_rdp_file_content, build_rustdesk_url, build_ssh_url, build_vnc_url,
     has_control_char, is_rdp_profile_path, normalize_anydesk_target, normalize_custom_url,
     normalize_rdp_profile_path, normalize_ssh_destination, normalize_username,
-    parse_rdp_file_bytes, rustdesk_launch_target, split_host_and_port, ProtocolError,
+    parse_rdp_file_bytes, rustdesk_launch_target, split_host_and_port, ssh_port_for_cli,
+    ProtocolError,
 };
 
 /// Default age after which unused cached `.rdp` files are pruned.
@@ -579,6 +580,8 @@ fn ssh_cli_args(
     let mut args = Vec::new();
     if let Some(port) = port {
         crate::protocols::normalize_port(port).ok_or(ProtocolError::InvalidPort)?;
+    }
+    if let Some(port) = ssh_port_for_cli(port) {
         args.push("-p".to_string());
         args.push(port.to_string());
     }

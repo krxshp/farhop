@@ -23,7 +23,7 @@ use farhop_core::reconciler::{
     preferred_address_for_device, reconcile_devices, split_merged_device, SplitRule,
 };
 use farhop_core::secrets::{KeyringSecretStore, SecretStore, TAILSCALE_API_TOKEN_KEY};
-use farhop_core::status::{probe_single_host_ports, StatusChecker, StatusQuery};
+use farhop_core::status::{probe_host_ports, StatusChecker, StatusQuery};
 use farhop_core::storage::{ImportMode, Storage};
 use farhop_core::tailscale_api::{
     discover_tailscale_api, ReqwestTailscaleApiClient, TailscaleApiConfig, TailscaleApiHttpClient,
@@ -745,14 +745,23 @@ impl AppState {
     }
 
     /// Probes standard remote ports on one device after an explicit request.
+    ///
+    /// Returns an error and does not scan when LAN port probing is off.
     pub async fn probe_device_ports(
         &self,
         device_id: &str,
         host_override: Option<&str>,
     ) -> Result<Vec<PortProbeResult>, String> {
+        let settings = self.settings()?;
+        if !settings.port_probing_enabled {
+            return Err(
+                "Port probing is off. Turn on Opt-in LAN Port Probing in Settings to detect ports."
+                    .to_string(),
+            );
+        }
         let device = self.find_device(device_id)?;
         let host = self.probe_host_for_device(&device, host_override)?;
-        let found = probe_single_host_ports(&host).await;
+        let found = probe_host_ports(&host, settings.port_probing_enabled).await;
         Ok(found
             .into_iter()
             .map(|(port, protocol)| PortProbeResult { port, protocol })
@@ -1247,6 +1256,14 @@ fn device_matches_query(device: &Device, query: &str) -> bool {
             .as_deref()
             .is_some_and(|nickname| nickname.eq_ignore_ascii_case(query))
         || device.display_name.to_ascii_lowercase() == needle
+        || device.endpoints.iter().any(|endpoint| {
+            endpoint
+                .ssh_alias
+                .as_deref()
+                .map(str::trim)
+                .filter(|alias| !alias.is_empty())
+                .is_some_and(|alias| alias.eq_ignore_ascii_case(query))
+        })
 }
 
 fn query_is_direct_address_or_url(query: &str) -> bool {
