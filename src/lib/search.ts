@@ -10,7 +10,7 @@ import type {
 export type MatchQuality = "exact" | "prefix" | "substring" | "fuzzy";
 
 export type DirectConnectKind =
-  "ssh" | "rustdesk" | "anydesk" | "vnc" | "userhost" | "url" | "host";
+  "rdp" | "ssh" | "rustdesk" | "anydesk" | "vnc" | "userhost" | "url" | "host";
 
 export type DirectConnectPreview = {
   query: string;
@@ -551,6 +551,26 @@ export function parseDirectConnectPreview(
       username: parsed.username,
       needsProtocolPick: false,
       kind: "vnc",
+    });
+  }
+
+  if (stripPrefixIgnoreCase(raw, "rdp://") !== null) {
+    const parsed = parseAuthority(raw);
+    if (!parsed) {
+      return null;
+    }
+    const label = parsed.username
+      ? `${parsed.username}@${parsed.host}`
+      : parsed.host;
+    return preview({
+      query: raw,
+      label,
+      protocol: "rdp",
+      host: parsed.host,
+      port: parsed.port,
+      username: parsed.username,
+      needsProtocolPick: false,
+      kind: "rdp",
     });
   }
 
