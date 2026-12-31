@@ -1,23 +1,32 @@
 import { render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { persistOnboardingDismissed } from "./lib/onboarding";
+import { resetMockBackend } from "./lib/ipc";
 import App from "./App";
+
+beforeEach(() => {
+  resetMockBackend();
+  persistOnboardingDismissed();
+});
 
 afterEach(() => {
   window.location.hash = "";
+  window.localStorage.clear();
+  resetMockBackend();
 });
 
 describe("App", () => {
-  it("renders the main shell with the Farhop title, tagline, and ping status", async () => {
+  it("renders the Main Window machine library", async () => {
     window.location.hash = "#main";
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: "Farhop" })).toBeInTheDocument();
     expect(
-      screen.getByText("Every machine you own, one hop away."),
+      await screen.findByRole("heading", { name: "Machines" }),
     ).toBeInTheDocument();
-    expect(await screen.findByTestId("ping-status")).toHaveTextContent(
-      "App 0.1.0, core 0.1.0",
-    );
+    expect(await screen.findByText("workstation")).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Machine library" }),
+    ).toBeInTheDocument();
   });
 
   it("renders the quick switcher shell", async () => {
