@@ -12,6 +12,10 @@ import type {
   RecentLaunch,
   UpdateCheckResult,
 } from "./types";
+import {
+  queryIsDirectAddressOrUrl,
+  queryMatchesHiddenDeviceName,
+} from "./search";
 
 export type { PingResponse } from "./types";
 
@@ -506,12 +510,19 @@ export async function launchDirectQuery(
     const needle = query.trim().toLowerCase();
     const found = mockStore.devices.find(
       (item) =>
-        item.id === query ||
-        item.nickname === needle ||
-        item.display_name.toLowerCase() === needle,
+        !item.hidden &&
+        (item.id.toLowerCase() === needle ||
+          item.nickname?.toLowerCase() === needle ||
+          item.display_name.toLowerCase() === needle),
     );
     if (found) {
       return launchDevice(found.id, protocolOverride ?? null, null);
+    }
+    if (
+      queryMatchesHiddenDeviceName(mockStore.devices, query) &&
+      !queryIsDirectAddressOrUrl(query)
+    ) {
+      throw new Error("That query is not a known device or connection target.");
     }
     const protocol = protocolOverride ?? "ssh";
     mockStore.recents = [
