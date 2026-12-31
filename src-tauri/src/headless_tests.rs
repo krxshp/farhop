@@ -221,12 +221,123 @@ fn merged_rdp_device(id: &str, name: &str, profile: &std::path::Path) -> Device 
     }
 }
 
-fn rdp_plan_path(plan: &LaunchPlan) -> PathBuf {
+fn rdp_launch_file(plan: &LaunchPlan) -> PathBuf {
     match plan {
-        LaunchPlan::Command { args, .. } => PathBuf::from(&args[0]),
         LaunchPlan::OpenFile { path, .. } => path.clone(),
+        LaunchPlan::Command {
+            args,
+            generated_rdp_file,
+            ..
+        } => generated_rdp_file.clone().unwrap_or_else(|| {
+            args.iter()
+                .find(|arg| {
+                    let lower = arg.to_ascii_lowercase();
+                    lower.ends_with(".rdp") || lower.ends_with(".rdpw")
+                })
+                .map(PathBuf::from)
+                .unwrap_or_else(|| panic!("expected rdp file in command args, got {args:?}"))
+        }),
         other => panic!("expected rdp file launch, got {other:?}"),
     }
+}
+
+fn assert_rdp_opens_profile(plan: &LaunchPlan, profile: &std::path::Path) {
+    let profile_arg = profile.to_string_lossy();
+    #[cfg(target_os = "windows")]
+    {
+        match plan {
+            LaunchPlan::Command {
+                program,
+                args,
+                generated_rdp_file,
+            } => {
+                assert_eq!(program, "mstsc.exe");
+                assert_eq!(args, &[profile_arg.into_owned()]);
+                assert!(generated_rdp_file.is_none());
+            }
+            other => panic!("expected windows rdp command, got {other:?}"),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        match plan {
+            LaunchPlan::OpenFile { path, .. } => assert_eq!(path, profile),
+            other => panic!("expected mac rdp open file, got {other:?}"),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        match plan {
+            LaunchPlan::Command {
+                args,
+                generated_rdp_file,
+                ..
+            } => {
+                assert!(
+                    args.iter().any(|arg| arg == profile_arg.as_ref()),
+                    "linux rdp args should include the saved profile, got {args:?}"
+                );
+                assert!(generated_rdp_file.is_none());
+            }
+            other => panic!("expected linux rdp command, got {other:?}"),
+        }
+    }
+}
+
+fn assert_rdp_connects_to_host(plan: &LaunchPlan, profile: &std::path::Path, host: &str) {
+    let launched = rdp_launch_file(plan);
+    assert_ne!(launched, profile);
+    #[cfg(target_os = "windows")]
+    {
+        match plan {
+            LaunchPlan::Command {
+                program,
+                args,
+                generated_rdp_file,
+            } => {
+                assert_eq!(program, "mstsc.exe");
+                let generated = generated_rdp_file
+                    .as_ref()
+                    .expect("generated rdp for host override");
+                assert_eq!(args, &[generated.to_string_lossy().into_owned()]);
+            }
+            other => panic!("expected windows rdp command, got {other:?}"),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        match plan {
+            LaunchPlan::OpenFile { path, .. } => assert_eq!(path, &launched),
+            other => panic!("expected mac rdp open file, got {other:?}"),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        match plan {
+            LaunchPlan::Command {
+                args,
+                generated_rdp_file,
+                ..
+            } => {
+                let generated = generated_rdp_file
+                    .as_ref()
+                    .expect("generated rdp for host override");
+                assert!(
+                    args.iter()
+                        .any(|arg| arg == generated.to_string_lossy().as_ref()),
+                    "linux rdp args should include the generated file, got {args:?}"
+                );
+            }
+            other => panic!("expected linux rdp command, got {other:?}"),
+        }
+    }
+    let content = std::fs::read_to_string(&launched).expect("read launched rdp");
+    assert!(
+        content.contains(&format!("full address:s:{host}")),
+        "launched rdp should connect to {host}, got {content}"
+    );
+    assert!(content.contains("prompt for credentials:i:1"));
+    assert!(!content.to_ascii_lowercase().contains("password"));
 }
 
 #[test]
@@ -244,33 +355,53 @@ fn merged_rdp_profile_host_override_connects_to_that_host() {
         .storage
         .upsert_device(&merged_rdp_device("dev-lab-box", "lab-box", &profile))
         .unwrap();
+    state
+        .storage
+        .replace_discovery_cache(
+            DeviceSource::Tailscale,
+            &[DiscoveryRecord {
+                source: DeviceSource::Tailscale,
+                source_key: "node-lab-box".to_string(),
+                hostname: Some("lab-box".to_string()),
+                dns_name: Some("lab-box.example.ts.net".to_string()),
+                ip_addresses: vec!["100.64.0.10".to_string()],
+                os_hint: Some(OsHint::Windows),
+                online: true,
+                last_seen_at: Some(1),
+                services: vec!["rdp".to_string()],
+                ports: vec![3389],
+                tags: Vec::new(),
+            }],
+        )
+        .unwrap();
     state.rebuild_from_storage().unwrap();
+    let merged = state.find_device("dev-lab-box").expect("merged lab-box");
+    assert!(
+        merged
+            .ip_addresses
+            .iter()
+            .any(|address| address == "100.64.0.10"),
+        "merged device should keep the Tailscale address"
+    );
 
     let profile_plan = state
         .launch_device("dev-lab-box", Some("rdp"), None)
         .unwrap();
-    assert_eq!(rdp_plan_path(&profile_plan), profile);
+    assert_rdp_opens_profile(&profile_plan, &profile);
 
     let override_plan = state
         .launch_device("dev-lab-box", Some("rdp"), Some("100.64.0.10"))
         .unwrap();
-    let generated = rdp_plan_path(&override_plan);
-    assert_ne!(generated, profile);
-    let content = std::fs::read_to_string(&generated).unwrap();
-    assert!(content.contains("full address:s:100.64.0.10"));
-    assert!(content.contains("prompt for credentials:i:1"));
-    assert!(!content.to_ascii_lowercase().contains("password"));
+    assert_rdp_connects_to_host(&override_plan, &profile, "100.64.0.10");
 
     let recents = state.storage.list_recents(10).unwrap();
     let override_recent = recents
         .iter()
-        .find(|item| item.payload_json.contains("100.64.0.10"))
+        .find(|item| item.payload_json.contains("\"host\":\"100.64.0.10\""))
         .expect("host override recent");
     let replay = state.launch_recent(&override_recent.id).unwrap();
-    let replayed = rdp_plan_path(&replay);
     std::env::remove_var(DRY_RUN_ENV);
-    let replay_content = std::fs::read_to_string(&replayed).unwrap();
-    assert!(replay_content.contains("full address:s:100.64.0.10"));
+    assert_rdp_connects_to_host(&replay, &profile, "100.64.0.10");
     let _ = std::fs::remove_dir_all(dir);
 }
 
