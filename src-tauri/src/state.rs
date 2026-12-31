@@ -1,8 +1,9 @@
 //! Desktop shell state: storage, discovery orchestration, and launch helpers.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use farhop_core::importers::{read_ssh_config_hosts, scan_rdp_folders};
@@ -40,6 +41,8 @@ pub const DRY_RUN_ENV: &str = "FARHOP_DRY_RUN_LAUNCH";
 
 const SPLIT_RULES_FILE: &str = "split-rules.json";
 const RECENTS_LIMIT: usize = 50;
+
+type MdnsUpdateHandler = Arc<dyn Fn(Vec<DiscoveryRecord>) + Send + Sync>;
 
 /// Snapshot returned by `get_snapshot`.
 #[derive(Debug, Clone, Serialize)]
@@ -83,6 +86,7 @@ pub struct AppState {
     pub providers: Mutex<Vec<ProviderStatus>>,
     pub split_rules: Mutex<Vec<SplitRule>>,
     pub hotkey_error: Mutex<Option<String>>,
+    mdns_on_update: Mutex<Option<MdnsUpdateHandler>>,
 }
 
 impl AppState {
@@ -112,12 +116,16 @@ impl AppState {
             providers: Mutex::new(Vec::new()),
             split_rules: Mutex::new(split_rules),
             hotkey_error: Mutex::new(None),
+            mdns_on_update: Mutex::new(None),
         };
         state.rebuild_from_storage()?;
         Ok(state)
     }
 
     /// Rebuilds the in-memory inventory from saved devices and the discovery cache.
+    ///
+    /// Saved rows decode with `online_status = unknown`. Live dots from the last
+    /// status check are copied back when discovery did not supply a signal.
     pub fn rebuild_from_storage(&self) -> Result<(), String> {
         let settings = self.settings()?;
         let saved = self
@@ -129,7 +137,13 @@ impl AppState {
             .list_discovery_cache(None)
             .map_err(|err| err.to_string())?;
         let split_rules = lock(&self.split_rules).clone();
-        let devices = reconcile_devices(&saved, &cached, &split_rules, settings.preferred_route);
+        let previous_status: HashMap<String, OnlineStatus> = lock(&self.devices)
+            .iter()
+            .map(|device| (device.id.clone(), device.online_status))
+            .collect();
+        let mut devices =
+            reconcile_devices(&saved, &cached, &split_rules, settings.preferred_route);
+        preserve_online_status(&mut devices, &previous_status);
         *lock(&self.devices) = devices;
         Ok(())
     }
@@ -325,18 +339,63 @@ impl AppState {
         Ok(())
     }
 
+    /// Registers the callback used when LAN records change.
+    ///
+    /// Call this before the first [`Self::sync_mdns`] so updates are not dropped.
+    pub fn set_mdns_update_handler<F>(&self, handler: F)
+    where
+        F: Fn(Vec<DiscoveryRecord>) + Send + Sync + 'static,
+    {
+        *lock(&self.mdns_on_update) = Some(Arc::new(handler));
+    }
+
     /// Starts or stops mDNS to match the current setting.
     pub fn sync_mdns(&self, enabled: bool) {
         let mut guard = lock(&self.mdns);
         if enabled {
             if guard.is_none() {
-                if let Ok(handle) = MdnsDiscoveryHandle::start(|_records| {}) {
+                let on_update = lock(&self.mdns_on_update).clone();
+                if let Ok(handle) = MdnsDiscoveryHandle::start(move |records| {
+                    if let Some(handler) = on_update.as_ref() {
+                        handler(records);
+                    }
+                }) {
                     *guard = Some(handle);
                 }
             }
         } else if let Some(mut handle) = guard.take() {
             let _ = handle.stop();
         }
+    }
+
+    /// Writes a LAN snapshot into the discovery cache and rebuilds inventory.
+    pub fn apply_mdns_records(&self, records: &[DiscoveryRecord]) -> Result<(), String> {
+        let settings = self.settings()?;
+        if !settings.mdns_enabled {
+            return Ok(());
+        }
+        if records
+            .iter()
+            .any(|record| record.source != DeviceSource::Mdns)
+        {
+            return Err("mDNS updates must use the mdns discovery source.".to_string());
+        }
+        self.storage
+            .replace_discovery_cache(DeviceSource::Mdns, records)
+            .map_err(|err| err.to_string())?;
+        self.rebuild_from_storage()?;
+        let mut providers = lock(&self.providers);
+        if let Some(status) = providers
+            .iter_mut()
+            .find(|provider| provider.source == DeviceSource::Mdns)
+        {
+            status.available = true;
+            status.enabled = true;
+            status.device_count = records.len() as u32;
+            status.message = None;
+            status.last_refreshed_at = Some(now_ms());
+        }
+        Ok(())
     }
 
     fn mdns_snapshot(&self) -> Vec<DiscoveryRecord> {
@@ -735,6 +794,19 @@ impl AppState {
         Ok(previous)
     }
 
+    /// Rebuilds and refreshes inventory when settings affect discovery or routing.
+    pub async fn refresh_inventory_after_settings(
+        &self,
+        previous: &AppSettings,
+        next: &AppSettings,
+    ) -> Result<bool, String> {
+        if !settings_need_inventory_refresh(previous, next) {
+            return Ok(false);
+        }
+        self.refresh_all().await?;
+        Ok(true)
+    }
+
     /// Imports a portable backup, then rebuilds inventory.
     pub fn import_backup_json(&self, json: &str, mode: ImportMode) -> Result<(), String> {
         self.storage
@@ -1034,6 +1106,33 @@ fn recent_target_key(target: &LaunchTarget, protocol: Protocol) -> String {
         "{}:{destination}",
         protocol_label(protocol).to_ascii_lowercase()
     )
+}
+
+/// Returns true when a settings change can alter inventory, routing, or status.
+pub fn settings_need_inventory_refresh(previous: &AppSettings, next: &AppSettings) -> bool {
+    previous.tailscale_cli_enabled != next.tailscale_cli_enabled
+        || previous.tailscale_api_enabled != next.tailscale_api_enabled
+        || previous.tailscale_tailnet != next.tailscale_tailnet
+        || previous.show_mobile_peers != next.show_mobile_peers
+        || previous.mdns_enabled != next.mdns_enabled
+        || previous.online_status_enabled != next.online_status_enabled
+        || previous.ssh_config_enabled != next.ssh_config_enabled
+        || previous.rdp_folders != next.rdp_folders
+        || previous.rdp_folders_recursive != next.rdp_folders_recursive
+        || previous.preferred_route != next.preferred_route
+}
+
+fn preserve_online_status(devices: &mut [Device], previous: &HashMap<String, OnlineStatus>) {
+    for device in devices {
+        if device.online_status != OnlineStatus::Unknown {
+            continue;
+        }
+        if let Some(status) = previous.get(&device.id).copied() {
+            if status != OnlineStatus::Unknown {
+                device.online_status = status;
+            }
+        }
+    }
 }
 
 fn merge_tailscale_records(existing: &mut Vec<DiscoveryRecord>, extra: Vec<DiscoveryRecord>) {

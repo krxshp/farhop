@@ -255,15 +255,21 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
 }
 
 #[tauri::command]
-pub fn save_settings(
+pub async fn save_settings(
     app: AppHandle,
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
-    let _previous = state.save_settings(&settings)?;
+    let previous = state.save_settings(&settings)?;
     hotkey::update_hotkey(&app, &settings.global_hotkey);
     apply_autostart(&app, settings.launch_at_login);
+    let refreshed = state
+        .refresh_inventory_after_settings(&previous, &settings)
+        .await?;
     tray::rebuild_tray_menu(&app, &state)?;
+    if refreshed {
+        tray::emit_inventory_events(&app, &state);
+    }
     Ok(settings)
 }
 
