@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use farhop_core::importers::{read_ssh_config_hosts, scan_rdp_folders};
 use farhop_core::launcher::{
@@ -11,8 +11,8 @@ use farhop_core::launcher::{
 };
 use farhop_core::mdns::MdnsDiscoveryHandle;
 use farhop_core::model::{
-    AppSettings, Device, DeviceEndpoint, DeviceSource, DiscoveryRecord, Protocol, ProviderStatus,
-    RecentLaunch,
+    AppSettings, Device, DeviceEndpoint, DeviceSource, DiscoveryRecord, OnlineStatus, Protocol,
+    ProviderStatus, RecentLaunch,
 };
 use farhop_core::protocols::{
     build_ssh_command, detect_direct_query, normalize_protocol, protocol_label,
@@ -27,8 +27,8 @@ use farhop_core::storage::{ImportMode, Storage};
 use farhop_core::tailscale_api::{
     discover_tailscale_api, ReqwestTailscaleApiClient, TailscaleApiConfig,
 };
-use farhop_core::tailscale_cli::discover_tailscale_cli;
-use farhop_core::wol::send_magic_packet;
+use farhop_core::tailscale_cli::{default_port_for_protocol, discover_tailscale_cli};
+use farhop_core::wol::{send_magic_packet, wait_until_online};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -548,6 +548,111 @@ impl AppState {
             return Ok(());
         }
         send_magic_packet(mac, device.wol_broadcast.as_deref(), None).map_err(|err| err.to_string())
+    }
+
+    /// Resolves the host and launch port used after Wake-on-LAN.
+    pub fn wait_target_for_device(
+        &self,
+        device: &Device,
+        host_override: Option<&str>,
+    ) -> Result<(String, u16), String> {
+        let settings = self.settings()?;
+        let target = launch_target_for_device(device, None, &settings)?;
+        let host = host_override
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                target
+                    .host
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(ToOwned::to_owned)
+            })
+            .or_else(|| preferred_address_for_device(device, settings.preferred_route))
+            .or_else(|| {
+                device
+                    .ip_addresses
+                    .iter()
+                    .map(|value| value.trim())
+                    .find(|value| !value.is_empty())
+                    .map(ToOwned::to_owned)
+            })
+            .ok_or_else(|| "This device has no address to wait on.".to_string())?;
+        let port = target
+            .port
+            .filter(|port| *port != 0)
+            .or_else(|| default_port_for_protocol(target.protocol))
+            .ok_or_else(|| "This device has no launch port to wait on.".to_string())?;
+        Ok((host, port))
+    }
+
+    /// Waits until a device is reachable after Wake-on-LAN.
+    ///
+    /// A successful status probe or an open launch port both count as ready.
+    /// When online status checks are off, this still waits on the launch port.
+    pub async fn wait_until_device_reachable(
+        &self,
+        device_id: &str,
+        host_override: Option<&str>,
+        timeout_ms: u64,
+        poll_interval_ms: u64,
+    ) -> Result<bool, String> {
+        let device = self.find_device(device_id)?;
+        let timeout = Duration::from_millis(timeout_ms.max(1));
+        let poll_interval = Duration::from_millis(poll_interval_ms.max(50));
+
+        if self.device_reports_online(&device).await {
+            return Ok(true);
+        }
+
+        match self.wait_target_for_device(&device, host_override) {
+            Ok((host, port)) => {
+                if wait_until_online(&host, port, timeout, poll_interval).await {
+                    return Ok(true);
+                }
+                let latest = self.find_device(device_id)?;
+                Ok(self.device_reports_online(&latest).await)
+            }
+            Err(_) => Ok(self
+                .wait_for_online_status(&device, timeout, poll_interval)
+                .await),
+        }
+    }
+
+    async fn device_reports_online(&self, device: &Device) -> bool {
+        if device.online_status == OnlineStatus::Online {
+            return true;
+        }
+        let Ok(settings) = self.settings() else {
+            return false;
+        };
+        let query = StatusQuery::from_device(device, None);
+        let results = self
+            .status_checker
+            .check_devices(&[query], settings.online_status_enabled)
+            .await;
+        matches!(results.get(&device.id), Some(OnlineStatus::Online))
+    }
+
+    async fn wait_for_online_status(
+        &self,
+        device: &Device,
+        timeout: Duration,
+        poll_interval: Duration,
+    ) -> bool {
+        let started = Instant::now();
+        loop {
+            if self.device_reports_online(device).await {
+                return true;
+            }
+            if started.elapsed() >= timeout {
+                return false;
+            }
+            let remaining = timeout.saturating_sub(started.elapsed());
+            tokio::time::sleep(poll_interval.min(remaining)).await;
+        }
     }
 
     /// Probes standard remote ports on one device after an explicit request.

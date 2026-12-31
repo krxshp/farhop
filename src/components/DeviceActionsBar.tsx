@@ -7,6 +7,7 @@ import {
   refreshDiscovery,
   sendWol,
   setDevicePinned,
+  waitUntilDeviceReachable,
 } from "../lib/ipc";
 import type { Device, PortProbeResult, Protocol } from "../lib/types";
 import { deviceCanCopySsh, protocolLabel } from "../lib/validation";
@@ -103,18 +104,39 @@ export default function DeviceActionsBar({
     }
   }
 
-  async function pollUntilOnline(): Promise<Device | null> {
+  async function pollUntilReachable(): Promise<Device | null> {
     const started = Date.now();
     while (!cancelWait.current && Date.now() - started < waitTimeoutMs) {
-      await refreshDiscovery();
-      const devices = await listDevices();
-      const latest = devices.find((item) => item.id === device.id) ?? null;
-      if (latest?.online_status === "online") {
-        return latest;
+      const remaining = waitTimeoutMs - (Date.now() - started);
+      if (remaining <= 0) {
+        break;
       }
-      await new Promise((resolve) => {
-        window.setTimeout(resolve, pollIntervalMs);
-      });
+      const sliceMs = Math.max(1, Math.min(pollIntervalMs, remaining));
+      const sliceStarted = Date.now();
+      const reachable = await waitUntilDeviceReachable(
+        device.id,
+        hostOverride,
+        sliceMs,
+        Math.min(250, sliceMs),
+      );
+      if (cancelWait.current) {
+        return null;
+      }
+      if (reachable) {
+        try {
+          await refreshDiscovery();
+        } catch {
+          // Reachability already succeeded. A discovery refresh is optional.
+        }
+        const devices = await listDevices();
+        return devices.find((item) => item.id === device.id) ?? device;
+      }
+      const pauseMs = sliceMs - (Date.now() - sliceStarted);
+      if (pauseMs > 0) {
+        await new Promise((resolve) => {
+          window.setTimeout(resolve, pauseMs);
+        });
+      }
     }
     return null;
   }
@@ -128,19 +150,19 @@ export default function DeviceActionsBar({
         return;
       }
       setWaiting(true);
-      const online = await pollUntilOnline();
+      const ready = await pollUntilReachable();
       setWaiting(false);
       if (cancelWait.current) {
         setStatus("Wait and Connect cancelled.");
         return;
       }
-      if (online) {
-        onDeviceChange?.(online);
-        await launchDevice(online.id, null, hostOverride);
-        setStatus("Device is online. Connecting.");
+      if (ready) {
+        onDeviceChange?.(ready);
+        await launchDevice(ready.id, null, hostOverride);
+        setStatus("Device is reachable. Connecting.");
         return;
       }
-      setStatus("Timed out waiting for the device to come online.");
+      setStatus("Timed out waiting for the device to become reachable.");
     } catch (error) {
       setWaiting(false);
       setStatus(error instanceof Error ? error.message : "Wake-on-LAN failed.");
