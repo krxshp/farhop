@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Device, DeviceEndpoint } from "../../lib/types";
-import { deviceHasSource, isSavedDevice } from "./filters";
+import { addressKind, deviceHasSource, isSavedDevice } from "./filters";
 
 function endpoint(
   deviceId: string,
@@ -110,5 +110,24 @@ describe("deviceHasSource", () => {
     expect(deviceHasSource(persistedDiscovered, "manual")).toBe(false);
     expect(deviceHasSource(persistedDiscovered, "tailscale")).toBe(true);
     expect(deviceHasSource(manual, "manual")).toBe(true);
+  });
+});
+
+describe("addressKind", () => {
+  it("labels Tailscale CGNAT IPv4 addresses as Tailscale", () => {
+    expect(addressKind("100.64.0.10")).toBe("Tailscale");
+    expect(addressKind("100.127.255.255")).toBe("Tailscale");
+  });
+
+  it("labels other 100. IPv4 addresses and RFC 5737 addresses as LAN", () => {
+    expect(addressKind("100.1.2.3")).toBe("LAN");
+    expect(addressKind("100.63.255.255")).toBe("LAN");
+    expect(addressKind("100.128.0.10")).toBe("LAN");
+    expect(addressKind("192.0.2.10")).toBe("LAN");
+  });
+
+  it("keeps the Tailscale IPv6 prefix as Tailscale", () => {
+    expect(addressKind("fd7a:115c:a1e0:ab12::10")).toBe("Tailscale");
+    expect(addressKind("FD7A:115C:A1E0:ab12::10")).toBe("Tailscale");
   });
 });
