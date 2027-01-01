@@ -188,7 +188,7 @@ That folder holds `farhop.db` and `rdp-cache/`. You can override the path
 with `FARHOP_DATA_DIR`. JSON backups never include keychain tokens or
 cached `.rdp` files.
 
-### Read and write inventory from the command line
+### Manage inventory and connections from the command line
 
 Build the companion CLI with `cargo build --release -p farhop-cli`.
 The binary is `target/release/farhop-cli` (`farhop-cli.exe` on Windows).
@@ -197,7 +197,28 @@ Read commands write JSON to stdout and do not create the database:
 
 - `ping` returns a JSON object with the CLI and core versions.
 - `list-devices` returns a JSON array of saved and cached discovered devices, including hidden entries.
-- `list-recents` returns a JSON array of up to 50 recent launches.
+- `list-recents` returns a JSON array of up to 50 recent launches, excluding launches linked to hidden devices.
+
+- `list-ssh-hosts` lists concrete hosts from the current user's OpenSSH config.
+- `list-rdp-profiles` reads `{"folder":"..."}` from stdin and scans that folder
+  for `.rdp` and `.rdpw` profiles without modifying them.
+
+`connect` and `plan-connection` accept a tagged JSON selection:
+
+- `{"source":"query","query":"workstation","protocol":"rdp"}`
+- `{"source":"device","device_id":"..."}`
+- `{"source":"recent","recent_id":"..."}`
+- `{"source":"target","target":{"label":"lab","protocol":"ssh","host":"lab.example"}}`
+
+Each selection accepts optional `protocol`, `include_ssh_config`, `rdp_folder`,
+`preferred_apps`, and `rustdesk_uri_style` overrides. Queries check saved devices,
+the configured RDP folder, SSH aliases, cached network devices, and direct targets.
+The reply includes the launch `plan` and an optional `history_warning`. `connect`
+hands the plan to the OS and records a recent after a successful handoff.
+`plan-connection` does not open any client or record history. It can create a
+temporary database or generate a cached RDP profile in the Farhop data folder.
+`ssh-command` accepts `{"host":"lab.example","username":"alex","port":2222}` and
+returns a copyable command as a JSON string. It does not open a connection.
 
 Write commands read one JSON document from stdin and write JSON to stdout.
 They use the same validation and storage rules as the desktop app, including
