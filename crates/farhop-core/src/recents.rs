@@ -59,6 +59,23 @@ pub fn recent_payload_json(target: &LaunchTarget) -> String {
     serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string())
 }
 
+/// Builds the storage key shared by desktop launches and CLI imports.
+pub fn recent_target_key(target: &LaunchTarget, protocol: Protocol) -> String {
+    let destination = target
+        .ssh_alias
+        .as_deref()
+        .or(target.host.as_deref())
+        .or(target.rustdesk_id.as_deref())
+        .or(target.anydesk_id.as_deref())
+        .or(target.custom_url.as_deref())
+        .or(target.rdp_file.as_deref())
+        .unwrap_or(target.label.as_str());
+    format!(
+        "{}:{destination}",
+        protocol_label(protocol).to_ascii_lowercase()
+    )
+}
+
 /// Builds a direct-connect query from the recorded launch target.
 pub fn recent_query_for_target(target: &LaunchTarget) -> String {
     match target.protocol {
