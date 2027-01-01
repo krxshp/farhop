@@ -32,6 +32,9 @@ pub struct ImportRaycastSummary {
     pub recents_imported: usize,
     pub recents_kept: usize,
     pub ignored_keys: usize,
+    pub skipped_devices: usize,
+    pub skipped_recents: usize,
+    pub stripped_alternate_urls: usize,
 }
 
 struct ParsedDevice {
@@ -66,6 +69,10 @@ pub(crate) struct ParsedDump {
     devices: Vec<ParsedDevice>,
     recents: Vec<ParsedRecent>,
     ignored_keys: usize,
+    skipped_devices: usize,
+    skipped_recents: usize,
+    stripped_alternate_urls: usize,
+    skip_invalid: bool,
 }
 
 /// Plans and writes an atomic merge of a parsed LocalStorage dump.
@@ -75,8 +82,14 @@ pub fn import_raycast(
     now: i64,
 ) -> Result<ImportRaycastSummary, String> {
     let existing = storage.list_devices(true).map_err(|err| err.to_string())?;
-    let plan = plan_devices(&dump.devices, &existing, now)?;
-    let recents = plan_recents(&dump.recents, &existing, &plan.inserted, now)?;
+    let plan = plan_devices(&dump.devices, &existing, now, dump.skip_invalid)?;
+    let (recents, skipped_recents) = plan_recents(
+        &dump.recents,
+        &existing,
+        &plan.inserted,
+        now,
+        dump.skip_invalid,
+    )?;
     let merge = storage
         .merge_saved_inventory(&plan.inserted, &recents)
         .map_err(|err| err.to_string())?;
@@ -88,10 +101,13 @@ pub fn import_raycast(
         recents_imported: merge.recents_written,
         recents_kept: merge.recents_kept,
         ignored_keys: dump.ignored_keys,
+        skipped_devices: dump.skipped_devices + plan.skipped,
+        skipped_recents: dump.skipped_recents + skipped_recents,
+        stripped_alternate_urls: dump.stripped_alternate_urls,
     })
 }
 
-pub(crate) fn parse_dump(stdin: &str) -> Result<ParsedDump, String> {
+pub(crate) fn parse_dump(stdin: &str, skip_invalid: bool) -> Result<ParsedDump, String> {
     let trimmed = stdin.trim();
     if trimmed.is_empty() {
         return Err("stdin JSON is required".to_string());
@@ -102,26 +118,50 @@ pub(crate) fn parse_dump(stdin: &str) -> Result<ParsedDump, String> {
         .as_object()
         .ok_or_else(|| "stdin JSON must be a LocalStorage object".to_string())?;
 
-    let mut devices = Vec::new();
-    let mut recents = Vec::new();
-    let mut ignored_keys = 0usize;
+    let mut dump = ParsedDump {
+        devices: Vec::new(),
+        recents: Vec::new(),
+        ignored_keys: 0,
+        skipped_devices: 0,
+        skipped_recents: 0,
+        stripped_alternate_urls: 0,
+        skip_invalid,
+    };
     for (key, raw_value) in object {
-        if let Some(nickname) = nickname_from_storage_key(key) {
-            devices.push(parse_device_entry(key, &nickname, raw_value)?);
+        if key.starts_with(DEVICE_PREFIX) {
+            let device = nickname_from_storage_key(key)
+                .ok_or_else(|| "invalid Remote Devices nickname key".to_string())
+                .and_then(|nickname| parse_device_entry(key, &nickname, raw_value));
+            match device {
+                Ok(mut device) => {
+                    if skip_invalid
+                        && device.protocol != Protocol::Url
+                        && device
+                            .custom_url
+                            .as_deref()
+                            .is_some_and(custom_url_has_embedded_secret_warning)
+                    {
+                        device.custom_url = None;
+                        dump.stripped_alternate_urls += 1;
+                    }
+                    dump.devices.push(device);
+                }
+                Err(_) if skip_invalid => dump.skipped_devices += 1,
+                Err(error) => return Err(error),
+            }
         } else if key.starts_with(RECENT_PREFIX) {
-            recents.push(parse_recent_entry(raw_value)?);
-        } else if key.starts_with(DEVICE_PREFIX) {
-            return Err("invalid Remote Devices nickname key".to_string());
+            match parse_recent_entry(raw_value) {
+                Ok(recent) => dump.recents.push(recent),
+                Err(_) if skip_invalid => dump.skipped_recents += 1,
+                Err(error) => return Err(error),
+            }
         } else {
-            ignored_keys += 1;
+            dump.ignored_keys += 1;
         }
     }
-    devices.sort_by(|left, right| left.nickname.cmp(&right.nickname));
-    Ok(ParsedDump {
-        devices,
-        recents,
-        ignored_keys,
-    })
+    dump.devices
+        .sort_by(|left, right| left.nickname.cmp(&right.nickname));
+    Ok(dump)
 }
 
 fn nickname_from_storage_key(key: &str) -> Option<String> {
@@ -275,12 +315,14 @@ struct DevicePlan {
     inserted: Vec<Device>,
     kept: usize,
     renamed: usize,
+    skipped: usize,
 }
 
 fn plan_devices(
     parsed: &[ParsedDevice],
     existing: &[Device],
     now: i64,
+    skip_invalid: bool,
 ) -> Result<DevicePlan, String> {
     let mut taken: HashSet<String> = existing
         .iter()
@@ -289,6 +331,7 @@ fn plan_devices(
     let mut inserted = Vec::new();
     let mut kept = 0usize;
     let mut renamed = 0usize;
+    let mut skipped = 0usize;
 
     for item in parsed {
         if find_imported_device(existing, &item.nickname).is_some()
@@ -308,10 +351,17 @@ fn plan_devices(
         } else {
             item.nickname.clone()
         };
+        let device = match build_device(item, &nickname, now) {
+            Ok(device) => device,
+            Err(_) if skip_invalid => {
+                skipped += 1;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         if nickname != item.nickname {
             renamed += 1;
         }
-        let device = build_device(item, &nickname, now)?;
         taken.insert(nickname);
         inserted.push(device);
     }
@@ -320,6 +370,7 @@ fn plan_devices(
         inserted,
         kept,
         renamed,
+        skipped,
     })
 }
 
@@ -419,10 +470,19 @@ fn plan_recents(
     existing: &[Device],
     inserted: &[Device],
     now: i64,
-) -> Result<Vec<RecentLaunch>, String> {
+    skip_invalid: bool,
+) -> Result<(Vec<RecentLaunch>, usize), String> {
     let mut newest: HashMap<String, RecentLaunch> = HashMap::new();
+    let mut skipped = 0;
     for item in parsed {
-        let recent = build_recent(item, existing, inserted, now)?;
+        let recent = match build_recent(item, existing, inserted, now, skip_invalid) {
+            Ok(recent) => recent,
+            Err(_) if skip_invalid => {
+                skipped += 1;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         if newest
             .get(&recent.target_key)
             .is_none_or(|current| recent.launched_at > current.launched_at)
@@ -436,7 +496,7 @@ fn plan_recents(
             .cmp(&right.launched_at)
             .then_with(|| left.target_key.cmp(&right.target_key))
     });
-    Ok(recents)
+    Ok((recents, skipped))
 }
 
 fn build_recent(
@@ -444,6 +504,7 @@ fn build_recent(
     existing: &[Device],
     inserted: &[Device],
     now: i64,
+    use_launch_key: bool,
 ) -> Result<RecentLaunch, String> {
     let target = recent_launch_target(item)?;
     let payload_json = recent_payload_json(&target);
@@ -455,7 +516,11 @@ fn build_recent(
             device_id,
             label: item.label.clone(),
             protocol: item.protocol,
-            target_key: recent_target_key(&target, item.protocol),
+            target_key: if use_launch_key {
+                crate::connections::connection_history_key(&target)
+            } else {
+                recent_target_key(&target, item.protocol)
+            },
             payload_json,
             launched_at: item.opened_at,
         },

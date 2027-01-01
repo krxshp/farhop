@@ -339,6 +339,43 @@ fn resolve_target(
     target
 }
 
+pub(crate) fn connection_history_key(target: &LaunchTarget) -> String {
+    let protocol = target.protocol;
+    let destination = match protocol {
+        Protocol::Ssh if target.ssh_alias.is_some() => {
+            let authority = format_host_for_authority(
+                target.ssh_alias.as_deref().unwrap_or_default(),
+                target.port,
+            );
+            match &target.username {
+                Some(username) => format!("{username}@{authority}"),
+                None => authority,
+            }
+        }
+        Protocol::Vnc if target.username.is_some() => {
+            format!(
+                "{}@{}",
+                target.username.as_deref().unwrap_or_default(),
+                recent_query_for_target(target)
+            )
+        }
+        Protocol::RustDesk => rustdesk_launch_target(
+            target.rustdesk_id.as_deref(),
+            target.host.as_deref(),
+            target.port,
+        )
+        .unwrap_or_else(|| target.label.clone()),
+        _ => target
+            .rdp_file
+            .clone()
+            .unwrap_or_else(|| recent_query_for_target(target)),
+    };
+    format!(
+        "{}:{destination}",
+        protocol_label(protocol).to_ascii_lowercase()
+    )
+}
+
 fn recent_after_launch(
     target: &LaunchTarget,
     device_id: Option<String>,
@@ -364,39 +401,13 @@ fn recent_after_launch(
             target.port,
         );
     }
-    let destination = match protocol {
-        Protocol::Ssh if target.ssh_alias.is_some() => {
-            let authority = format_host_for_authority(
-                target.ssh_alias.as_deref().unwrap_or_default(),
-                target.port,
-            );
-            match &target.username {
-                Some(username) => format!("{username}@{authority}"),
-                None => authority,
-            }
-        }
-        Protocol::Vnc if target.username.is_some() => {
-            format!(
-                "{}@{}",
-                target.username.as_deref().unwrap_or_default(),
-                recent_query_for_target(&target)
-            )
-        }
-        _ => target
-            .rdp_file
-            .clone()
-            .unwrap_or_else(|| recent_query_for_target(&target)),
-    };
     validate_recent(
         RecentInput {
             id: String::new(),
             device_id,
             label: target.label.clone(),
             protocol,
-            target_key: format!(
-                "{}:{destination}",
-                protocol_label(protocol).to_ascii_lowercase()
-            ),
+            target_key: connection_history_key(&target),
             payload_json: recent_payload_json(&target),
             launched_at: now_ms(),
         },

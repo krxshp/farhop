@@ -195,7 +195,7 @@ The binary is `target/release/farhop-cli` (`farhop-cli.exe` on Windows).
 
 Read commands write JSON to stdout and do not create the database:
 
-- `ping` returns a JSON object with the CLI and core versions.
+- `ping` returns the CLI and core versions and the supported integration capabilities.
 - `list-devices` returns a JSON array of saved and cached discovered devices, including hidden entries.
 - `list-recents` returns a JSON array of up to 50 recent launches, excluding launches linked to hidden devices.
 
@@ -232,6 +232,7 @@ recents retention of the latest 50 launches:
 - `remove-recent` accepts `{"recent_id":"..."}` and returns `{"removed":true}` or `{"removed":false}`.
 - `clear-recents` accepts an empty body or `{}` and returns `{"ok":true}`.
 - `import-raycast` merges Remote Devices LocalStorage JSON and returns a summary.
+- `import-raycast-tolerant` accepts the same input. It removes credential-bearing alternate URLs, skips incompatible records, and returns their counts. It preserves distinct launch destinations such as the same host on different ports.
 
 `import-raycast` reads one JSON object from stdin. Keys and values match a
 Remote Devices `LocalStorage.allItems()` dump. Saved devices use keys
