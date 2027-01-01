@@ -167,7 +167,7 @@ fn load_recents(env: EnvLookup<'_>) -> Result<Vec<RecentLaunch>, CliError> {
     let data_dir = resolve_data_dir(env);
     let storage = open_inventory(&data_dir)?;
     storage
-        .list_recents(RECENTS_LIMIT)
+        .list_visible_recents(RECENTS_LIMIT)
         .map_err(|err| CliError::Message(err.to_string()))
 }
 
@@ -663,6 +663,59 @@ mod tests {
         let devices: Vec<Device> = serde_json::from_str(stdout.trim()).unwrap();
         assert_eq!(devices.len(), 1);
         assert!(devices[0].hidden);
+    }
+
+    #[test]
+    fn list_recents_hides_linked_hidden_devices_and_keeps_unlinked_history() {
+        let dir = TempDir::new();
+        let storage = Storage::open(dir.path.join(DB_FILE)).unwrap();
+        let mut hidden = sample_device("dev-hidden", "hidden-box", "192.0.2.51");
+        hidden.hidden = true;
+        storage.upsert_device(&hidden).unwrap();
+        storage
+            .upsert_device(&sample_device("dev-lab", "lab-box", "192.0.2.50"))
+            .unwrap();
+        storage
+            .record_recent(&RecentLaunch {
+                id: "recent-hidden".to_string(),
+                device_id: Some("dev-hidden".to_string()),
+                label: "hidden-box".to_string(),
+                protocol: Protocol::Ssh,
+                target_key: "ssh:192.0.2.51".to_string(),
+                payload_json: "{\"host\":\"192.0.2.51\"}".to_string(),
+                launched_at: 3,
+            })
+            .unwrap();
+        storage
+            .record_recent(&RecentLaunch {
+                id: "recent-direct".to_string(),
+                device_id: None,
+                label: "192.0.2.52".to_string(),
+                protocol: Protocol::Ssh,
+                target_key: "ssh:192.0.2.52".to_string(),
+                payload_json: "{\"host\":\"192.0.2.52\"}".to_string(),
+                launched_at: 2,
+            })
+            .unwrap();
+        storage.record_recent(&sample_recent()).unwrap();
+        drop(storage);
+
+        let map = env_map(&[(DATA_DIR_ENV, dir.path.to_str().unwrap())]);
+        let (code, stdout, stderr) = run_with(&["list-recents"], &map);
+        assert_eq!(code, 0, "{stderr}");
+        let recents: Vec<RecentLaunch> = serde_json::from_str(stdout.trim()).unwrap();
+        let ids: Vec<&str> = recents.iter().map(|recent| recent.id.as_str()).collect();
+        assert!(ids.contains(&"recent-direct"));
+        assert!(ids.contains(&"recent-1"));
+        assert!(!ids.contains(&"recent-hidden"));
+
+        let storage = Storage::open(dir.path.join(DB_FILE)).unwrap();
+        storage.set_device_hidden("dev-hidden", false).unwrap();
+        drop(storage);
+        let (code, stdout, stderr) = run_with(&["list-recents"], &map);
+        assert_eq!(code, 0, "{stderr}");
+        let recents: Vec<RecentLaunch> = serde_json::from_str(stdout.trim()).unwrap();
+        assert!(recents.iter().any(|recent| recent.id == "recent-hidden"));
     }
 
     #[test]

@@ -157,7 +157,13 @@ impl Storage {
     /// Lists recent launches, most recent first.
     pub fn list_recents(&self, limit: usize) -> Result<Vec<RecentLaunch>, StorageError> {
         let conn = self.lock()?;
-        recents::list_recents(&conn, limit)
+        recents::list_recents(&conn, limit, true)
+    }
+
+    /// Lists recent launches, excluding those linked to a hidden saved device.
+    pub fn list_visible_recents(&self, limit: usize) -> Result<Vec<RecentLaunch>, StorageError> {
+        let conn = self.lock()?;
+        recents::list_recents(&conn, limit, false)
     }
 
     /// Removes one recent launch. Returns `false` when the id is missing.

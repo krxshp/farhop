@@ -197,7 +197,7 @@ Read commands write JSON to stdout and do not create the database:
 
 - `ping` returns a JSON object with the CLI and core versions.
 - `list-devices` returns a JSON array of saved and cached discovered devices, including hidden entries.
-- `list-recents` returns a JSON array of up to 50 recent launches.
+- `list-recents` returns a JSON array of up to 50 recent launches, excluding launches linked to hidden devices.
 
 - `list-ssh-hosts` lists concrete hosts from the current user's OpenSSH config.
 - `list-rdp-profiles` reads `{"folder":"..."}` from stdin and scans that folder
