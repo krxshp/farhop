@@ -775,6 +775,12 @@ fn plan_vnc(
     let uri = build_vnc_url(host, target.username.as_deref(), target.port)?;
     let preferred = validated_preferred_app(settings.preferred_apps.vnc.as_deref())?;
     match (os, preferred) {
+        (TargetOs::MacOs, Some(app)) if app.to_ascii_lowercase().ends_with(".app") => {
+            Ok(LaunchPlan::OpenUri {
+                uri,
+                app: Some(app),
+            })
+        }
         (_, Some(app)) => Ok(LaunchPlan::Command {
             program: app,
             args: vec![uri],

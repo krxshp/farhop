@@ -1,11 +1,14 @@
 //! Headless JSON CLI that reads and writes the same SQLite inventory as the desktop app.
 
+mod connections;
 mod import_raycast;
 mod validate;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+use farhop_core::importers::read_ssh_config_hosts;
+use farhop_core::launcher::{NativeOsLauncher, OsLauncher};
 use farhop_core::model::{Device, RecentLaunch};
 use farhop_core::reconciler::{reconcile_devices, SplitRule};
 use farhop_core::storage::Storage;
@@ -25,7 +28,7 @@ const DB_FILE: &str = "farhop.db";
 const SPLIT_RULES_FILE: &str = "split-rules.json";
 const RECENTS_LIMIT: usize = 50;
 
-const USAGE: &str = "Usage: farhop-cli <ping|list-devices|list-recents|upsert-device|delete-device|set-pinned|record-recent|remove-recent|clear-recents|import-raycast>";
+const USAGE: &str = "Usage: farhop-cli <ping|list-devices|list-recents|upsert-device|delete-device|set-pinned|record-recent|remove-recent|clear-recents|import-raycast|list-ssh-hosts|list-rdp-profiles|connect|plan-connection|ssh-command>";
 const MAX_STDIN_BYTES: u64 = 1_048_576;
 
 /// Looks up an environment variable. Tests can inject a fake map.
@@ -105,6 +108,30 @@ fn dispatch<R: Read>(
         "remove-recent" => remove_recent_command(env, &read_stdin(stdin)?),
         "clear-recents" => clear_recents_command(env, &read_stdin(stdin)?),
         "import-raycast" => import_raycast_command(env, &read_stdin(stdin)?),
+        "list-ssh-hosts" => {
+            to_json(&read_ssh_config_hosts().map_err(|error| CliError::Message(error.to_string()))?)
+        }
+        "list-rdp-profiles" => {
+            let input: connections::FolderInput =
+                parse_json(&read_stdin(stdin)?).map_err(CliError::Message)?;
+            to_json(&connections::rdp_profiles(&input.folder)?)
+        }
+        "ssh-command" => to_json(&connections::ssh_command(&read_stdin(stdin)?)?),
+        "connect" | "plan-connection" => {
+            let data_dir = resolve_data_dir(env);
+            let storage = open_inventory_write(&data_dir)?;
+            let launcher = if command == "connect" {
+                Some(&NativeOsLauncher as &dyn OsLauncher)
+            } else {
+                None
+            };
+            to_json(&connections::connection(
+                &storage,
+                &data_dir,
+                &read_stdin(stdin)?,
+                launcher,
+            )?)
+        }
         other => Err(CliError::Message(format!(
             "unknown command '{other}'. {USAGE}"
         ))),
@@ -140,7 +167,7 @@ fn load_recents(env: EnvLookup<'_>) -> Result<Vec<RecentLaunch>, CliError> {
     let data_dir = resolve_data_dir(env);
     let storage = open_inventory(&data_dir)?;
     storage
-        .list_recents(RECENTS_LIMIT)
+        .list_visible_recents(RECENTS_LIMIT)
         .map_err(|err| CliError::Message(err.to_string()))
 }
 
