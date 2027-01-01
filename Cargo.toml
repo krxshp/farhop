@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/farhop-core", "src-tauri"]
+members = ["crates/farhop-core", "crates/farhop-cli", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

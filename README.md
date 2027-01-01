@@ -188,6 +188,19 @@ That folder holds `farhop.db` and `rdp-cache/`. You can override the path
 with `FARHOP_DATA_DIR`. JSON backups never include keychain tokens or
 cached `.rdp` files.
 
+### Read inventory from the command line
+
+Build the companion CLI with `cargo build --release -p farhop-cli`.
+The binary is `target/release/farhop-cli` (`farhop-cli.exe` on Windows).
+
+- `ping` returns a JSON object with the CLI and core versions.
+- `list-devices` returns a JSON array of saved and cached discovered devices, including hidden entries.
+- `list-recents` returns a JSON array of up to 50 recent launches.
+
+The list commands read the existing desktop database and use the same
+`FARHOP_DATA_DIR` override. Open the desktop app first to create or upgrade the
+database. Errors go to stderr with a nonzero exit code.
+
 ## Development
 
 Requirements: Rust stable, Node.js 24, and pnpm.

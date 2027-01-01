@@ -13,7 +13,7 @@ mod settings;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
 use crate::model::{AppSettings, Device, DeviceSource, DiscoveryRecord, RecentLaunch};
 
@@ -42,6 +42,29 @@ impl Storage {
     pub fn open_in_memory() -> Result<Self, StorageError> {
         let conn = Connection::open_in_memory()?;
         Self::from_connection(conn, false)
+    }
+
+    /// Opens an existing file-backed database for reads only.
+    ///
+    /// The file must already exist and match the current schema. This path does
+    /// not create directories, databases, or migrations.
+    pub fn open_read_only(path: impl AsRef<Path>) -> Result<Self, StorageError> {
+        let path = path.as_ref();
+        if !path.is_file() {
+            return Err(StorageError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("database not found: {}", path.display()),
+            )));
+        }
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        schema::require_current(&conn)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
     }
 
     fn from_connection(conn: Connection, file_backed: bool) -> Result<Self, StorageError> {
