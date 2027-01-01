@@ -89,14 +89,19 @@ pub(crate) fn record_recent(conn: &Connection, recent: &RecentLaunch) -> Result<
 pub(crate) fn list_recents(
     conn: &Connection,
     limit: usize,
+    include_hidden: bool,
 ) -> Result<Vec<RecentLaunch>, StorageError> {
     let mut stmt = conn.prepare(
         "SELECT id, device_id, label, protocol, target_key, payload_json, launched_at
          FROM recent_launches
+         WHERE ?2 OR NOT EXISTS (
+            SELECT 1 FROM devices
+            WHERE devices.id = recent_launches.device_id AND devices.hidden != 0
+         )
          ORDER BY launched_at DESC, id DESC
          LIMIT ?1",
     )?;
-    let rows = stmt.query_map(params![limit as i64], |row| {
+    let rows = stmt.query_map(params![limit as i64, include_hidden], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, Option<String>>(1)?,
