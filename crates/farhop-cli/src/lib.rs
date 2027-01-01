@@ -28,7 +28,7 @@ const DB_FILE: &str = "farhop.db";
 const SPLIT_RULES_FILE: &str = "split-rules.json";
 const RECENTS_LIMIT: usize = 50;
 
-const USAGE: &str = "Usage: farhop-cli <ping|list-devices|list-recents|upsert-device|delete-device|set-pinned|record-recent|remove-recent|clear-recents|import-raycast|list-ssh-hosts|list-rdp-profiles|connect|plan-connection|ssh-command>";
+const USAGE: &str = "Usage: farhop-cli <ping|list-devices|list-recents|upsert-device|delete-device|set-pinned|record-recent|remove-recent|clear-recents|import-raycast|import-raycast-tolerant|list-ssh-hosts|list-rdp-profiles|connect|plan-connection|ssh-command>";
 const MAX_STDIN_BYTES: u64 = 1_048_576;
 
 /// Looks up an environment variable. Tests can inject a fake map.
@@ -40,6 +40,7 @@ pub struct PingResponse {
     pub ok: bool,
     pub app_version: String,
     pub core_version: String,
+    pub capabilities: Vec<&'static str>,
 }
 
 /// Runs one CLI command. Success JSON goes to stdout. Errors go to stderr.
@@ -91,6 +92,7 @@ fn dispatch<R: Read>(
             ok: true,
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             core_version: farhop_core::core_version().to_string(),
+            capabilities: vec!["connect", "import-raycast-tolerant"],
         })
         .map_err(|err| CliError::Message(err.to_string())),
         "list-devices" => {
@@ -107,7 +109,11 @@ fn dispatch<R: Read>(
         "record-recent" => record_recent_command(env, &read_stdin(stdin)?),
         "remove-recent" => remove_recent_command(env, &read_stdin(stdin)?),
         "clear-recents" => clear_recents_command(env, &read_stdin(stdin)?),
-        "import-raycast" => import_raycast_command(env, &read_stdin(stdin)?),
+        "import-raycast" | "import-raycast-tolerant" => import_raycast_command(
+            env,
+            &read_stdin(stdin)?,
+            command == "import-raycast-tolerant",
+        ),
         "list-ssh-hosts" => {
             to_json(&read_ssh_config_hosts().map_err(|error| CliError::Message(error.to_string()))?)
         }
@@ -296,8 +302,12 @@ fn remove_recent_command(env: EnvLookup<'_>, stdin: &str) -> Result<String, CliE
     to_json(&RemoveRecentResponse { removed })
 }
 
-fn import_raycast_command(env: EnvLookup<'_>, stdin: &str) -> Result<String, CliError> {
-    let dump = import_raycast::parse_dump(stdin).map_err(CliError::Message)?;
+fn import_raycast_command(
+    env: EnvLookup<'_>,
+    stdin: &str,
+    skip_invalid: bool,
+) -> Result<String, CliError> {
+    let dump = import_raycast::parse_dump(stdin, skip_invalid).map_err(CliError::Message)?;
     let data_dir = resolve_data_dir(env);
     let storage = open_inventory_write(&data_dir)?;
     let summary =

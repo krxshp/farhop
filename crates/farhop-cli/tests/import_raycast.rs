@@ -30,8 +30,12 @@ impl Drop for TempDir {
 }
 
 fn run_import(dir: &Path, stdin: &str) -> (i32, String, String) {
+    run_import_command(dir, stdin, "import-raycast")
+}
+
+fn run_import_command(dir: &Path, stdin: &str, command: &str) -> (i32, String, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_farhop-cli"))
-        .arg("import-raycast")
+        .arg(command)
         .env(DATA_DIR_ENV, dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -400,4 +404,51 @@ fn import_raycast_maps_supported_protocols() {
     let storage = Storage::open_read_only(dir.path.join("farhop.db")).unwrap();
     let ssh = storage.find_device_by_nickname("ssh-box").unwrap().unwrap();
     assert_eq!(ssh.endpoints[0].ssh_alias.as_deref(), Some("lab_jump"));
+}
+
+#[test]
+fn tolerant_import_keeps_usable_entries_and_distinct_destinations() {
+    let dir = TempDir::new();
+    let mut dump = serde_json::json!({
+        "device:usable": {
+            "protocol": "ssh", "pinned": false, "host": "test.example",
+            "customUrl": "https://test.example/?token=fixture"
+        },
+        "device:incompatible": {
+            "protocol": "url", "pinned": false, "customUrl": "https://test.example/?token=fixture"
+        },
+        "recent:v2:url:fixture": {
+            "protocol": "url", "label": "Old URL", "target": "https://test.example/?token=fixture",
+            "openedAt": 5
+        }
+    });
+    for port in [5901, 5902] {
+        dump[format!("recent:v2:vnc:{port}")] = serde_json::json!({
+            "protocol": "vnc", "label": "Lab", "target": format!("test.example:{port}"),
+            "host": "test.example", "port": port, "openedAt": port
+        });
+    }
+
+    let (code, stdout, stderr) =
+        run_import_command(&dir.path, &dump.to_string(), "import-raycast-tolerant");
+    assert_eq!(code, 0, "{stderr}");
+    let summary: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(summary["devices_imported"], 1);
+    assert_eq!(summary["recents_imported"], 2);
+    assert_eq!(summary["skipped_devices"], 1);
+    assert_eq!(summary["skipped_recents"], 1);
+    assert_eq!(summary["stripped_alternate_urls"], 1);
+
+    let storage = Storage::open_read_only(dir.path.join("farhop.db")).unwrap();
+    let devices = storage.list_devices(true).unwrap();
+    assert_eq!(devices.len(), 1);
+    assert!(devices[0].endpoints[0].custom_url.is_none());
+    let mut keys: Vec<_> = storage
+        .list_recents(10)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.target_key)
+        .collect();
+    keys.sort();
+    assert_eq!(keys, ["vnc:test.example:5901", "vnc:test.example:5902"]);
 }
