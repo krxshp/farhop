@@ -39,6 +39,9 @@ pub enum StorageError {
     /// Database schema version is newer than this build understands.
     #[error("unsupported schema version: {0}")]
     UnsupportedSchemaVersion(i32),
+    /// Database schema is older than this build and must be migrated by Farhop.
+    #[error("outdated schema version: {found}, expected {expected}")]
+    OutdatedSchema { found: i32, expected: i32 },
     /// A discovery record did not match the source being replaced.
     #[error("discovery source mismatch: expected {expected}, found {found}")]
     DiscoverySourceMismatch { expected: String, found: String },
