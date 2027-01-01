@@ -7,6 +7,7 @@ use std::io;
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::model::{DeviceEndpoint, DeviceSource, DiscoveryRecord, Protocol};
@@ -25,7 +26,7 @@ pub const MAX_SSH_CONFIG_BYTES: u64 = 1_000_000;
 pub const MAX_RDP_SCAN_DEPTH: usize = 8;
 
 /// A concrete host entry imported from `~/.ssh/config`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SshConfigHost {
     pub alias: String,
     pub host: String,
@@ -34,7 +35,7 @@ pub struct SshConfigHost {
 }
 
 /// An `.rdp` or `.rdpw` profile discovered in a user-configured folder.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RdpProfile {
     pub name: String,
     pub file_path: PathBuf,
