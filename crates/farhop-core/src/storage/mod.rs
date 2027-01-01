@@ -13,12 +13,21 @@ mod settings;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
 use crate::model::{AppSettings, Device, DeviceSource, DiscoveryRecord, RecentLaunch};
 
 pub use backup::{BackupPayload, ImportMode};
 pub use error::StorageError;
+
+/// Counts from an atomic inventory merge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MergeInventoryResult {
+    /// Incoming recents that replaced a missing or older stored launch.
+    pub recents_written: usize,
+    /// Incoming recents skipped because a stored launch was the same age or newer.
+    pub recents_kept: usize,
+}
 
 /// Local SQLite store for devices, recents, discovery cache, and settings.
 pub struct Storage {
@@ -42,6 +51,29 @@ impl Storage {
     pub fn open_in_memory() -> Result<Self, StorageError> {
         let conn = Connection::open_in_memory()?;
         Self::from_connection(conn, false)
+    }
+
+    /// Opens an existing file-backed database for reads only.
+    ///
+    /// The file must already exist and match the current schema. This path does
+    /// not create directories, databases, or migrations.
+    pub fn open_read_only(path: impl AsRef<Path>) -> Result<Self, StorageError> {
+        let path = path.as_ref();
+        if !path.is_file() {
+            return Err(StorageError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("database not found: {}", path.display()),
+            )));
+        }
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        schema::require_current(&conn)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
     }
 
     fn from_connection(conn: Connection, file_backed: bool) -> Result<Self, StorageError> {
@@ -180,6 +212,36 @@ impl Storage {
         let settings = self.get_settings()?;
         let payload = backup::build_payload(devices, settings);
         Ok(serde_json::to_string_pretty(&payload)?)
+    }
+
+    /// Inserts new devices and records newer recents in one transaction.
+    ///
+    /// Existing recents stay in place when their `launched_at` is greater than
+    /// or equal to the incoming launch. Any failure rolls the whole merge back.
+    pub fn merge_saved_inventory(
+        &self,
+        devices_to_insert: &[Device],
+        recents: &[RecentLaunch],
+    ) -> Result<MergeInventoryResult, StorageError> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        for device in devices_to_insert {
+            devices::upsert_device(&tx, device)?;
+        }
+        let mut recents_written = 0usize;
+        let mut recents_kept = 0usize;
+        for recent in recents {
+            if recents::record_recent_if_newer(&tx, recent)? {
+                recents_written += 1;
+            } else {
+                recents_kept += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(MergeInventoryResult {
+            recents_written,
+            recents_kept,
+        })
     }
 
     /// Imports a versioned backup using merge or replace semantics.

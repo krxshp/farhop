@@ -734,3 +734,79 @@ fn save_as_device_keeps_discovered_usernames() {
         .expect("saved rdp endpoint");
     assert_eq!(rdp_endpoint.username.as_deref(), Some("lab-jump"));
 }
+
+#[test]
+fn open_read_only_reads_existing_inventory_without_creating_a_database() {
+    let temp = TempDb::new();
+    let missing = Storage::open_read_only(&temp.path);
+    assert!(missing.is_err());
+    assert!(!temp.path.exists());
+
+    {
+        let storage = Storage::open(&temp.path).expect("create db");
+        storage
+            .upsert_device(&sample_device("dev-lab", Some("lab-box"), "Lab Box"))
+            .unwrap();
+        storage
+            .record_recent(&sample_recent("recent-1", Protocol::Ssh, "ssh:lab-box", 10))
+            .unwrap();
+    }
+
+    let storage = Storage::open_read_only(&temp.path).expect("read-only db");
+    let devices = storage.list_devices(true).unwrap();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].display_name, "Lab Box");
+    let recents = storage.list_recents(10).unwrap();
+    assert_eq!(recents.len(), 1);
+    assert_eq!(recents[0].target_key, "ssh:lab-box");
+    assert!(storage
+        .upsert_device(&sample_device("dev-other", Some("other"), "Other"))
+        .is_err());
+}
+
+#[test]
+fn merge_saved_inventory_is_atomic_and_keeps_newer_recents() {
+    let storage = Storage::open_in_memory().expect("memory db");
+    storage
+        .upsert_device(&sample_device("dev-lab", Some("lab-box"), "Lab Box"))
+        .unwrap();
+    storage
+        .record_recent(&sample_recent(
+            "recent-new",
+            Protocol::Ssh,
+            "ssh:lab-box",
+            200,
+        ))
+        .unwrap();
+
+    let older = sample_recent("recent-old", Protocol::Ssh, "ssh:lab-box", 50);
+    let kept = storage
+        .merge_saved_inventory(&[], &[older])
+        .expect("merge older recent");
+    assert_eq!(kept.recents_written, 0);
+    assert_eq!(kept.recents_kept, 1);
+    let recents = storage.list_recents(10).unwrap();
+    assert_eq!(recents[0].id, "recent-new");
+    assert_eq!(recents[0].launched_at, 200);
+
+    let duplicate = sample_device("dev-dup", Some("lab-box"), "Duplicate");
+    let failed = storage.merge_saved_inventory(
+        &[
+            sample_device("dev-office", Some("office-pc"), "Office"),
+            duplicate,
+        ],
+        &[sample_recent(
+            "recent-rdp",
+            Protocol::Rdp,
+            "rdp:192.0.2.10",
+            300,
+        )],
+    );
+    assert!(failed.is_err());
+    assert!(storage.get_device("dev-office").unwrap().is_none());
+    assert!(storage
+        .list_recents(10)
+        .unwrap()
+        .iter()
+        .all(|recent| recent.target_key != "rdp:192.0.2.10"));
+}

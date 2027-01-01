@@ -18,7 +18,9 @@ use farhop_core::model::{
 use farhop_core::protocols::{
     build_ssh_command, detect_direct_query, normalize_protocol, protocol_label, split_host_and_port,
 };
-use farhop_core::recents::{recent_direct_query, recent_payload_json, recent_recorded_destination};
+use farhop_core::recents::{
+    recent_direct_query, recent_payload_json, recent_recorded_destination, recent_target_key,
+};
 use farhop_core::reconciler::{
     preferred_address_for_device, reconcile_devices, split_merged_device, SplitRule,
 };
@@ -1161,22 +1163,6 @@ fn parse_protocol_override(value: Option<&str>) -> Result<Option<Protocol>, Stri
             .ok_or_else(|| format!("Unknown protocol '{raw}'.")),
         None => Ok(None),
     }
-}
-
-fn recent_target_key(target: &LaunchTarget, protocol: Protocol) -> String {
-    let destination = target
-        .ssh_alias
-        .as_deref()
-        .or(target.host.as_deref())
-        .or(target.rustdesk_id.as_deref())
-        .or(target.anydesk_id.as_deref())
-        .or(target.custom_url.as_deref())
-        .or(target.rdp_file.as_deref())
-        .unwrap_or(target.label.as_str());
-    format!(
-        "{}:{destination}",
-        protocol_label(protocol).to_ascii_lowercase()
-    )
 }
 
 /// Returns true when a settings change can alter inventory, routing, or status.
