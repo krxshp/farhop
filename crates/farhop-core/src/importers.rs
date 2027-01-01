@@ -453,8 +453,8 @@ fn include_patterns(line: &str) -> Option<Vec<String>> {
 }
 
 fn strip_include_prefix(line: &str) -> Option<&str> {
-    let bytes = line.as_bytes();
-    if bytes.len() < 7 || !line[..7].eq_ignore_ascii_case("include") {
+    let prefix = line.get(..7)?;
+    if !prefix.eq_ignore_ascii_case("include") {
         return None;
     }
     directive_value_after_key(&line[7..])

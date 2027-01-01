@@ -167,6 +167,26 @@ fn missing_ssh_config_returns_empty_list() {
 }
 
 #[test]
+fn non_ascii_ssh_config_line_does_not_hide_valid_hosts() {
+    let temp = TempDir::new("ssh-utf8");
+    temp.write(
+        "config",
+        "\
+éééé
+Host lab-utf8
+  HostName 192.0.2.40
+  User alex
+",
+    );
+    let hosts = read_ssh_config_hosts_from_path(&temp.path().join("config"))
+        .expect("utf-8 ssh config should parse");
+    assert_eq!(hosts.len(), 1);
+    assert_eq!(hosts[0].alias, "lab-utf8");
+    assert_eq!(hosts[0].host, "192.0.2.40");
+    assert_eq!(hosts[0].username.as_deref(), Some("alex"));
+}
+
+#[test]
 fn flatten_include_globs_quoted_paths_and_nested_includes() {
     let temp = TempDir::new("ssh-include");
     temp.write(
