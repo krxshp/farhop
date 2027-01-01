@@ -130,8 +130,27 @@ const MIGRATION_V3: &str = r#"
 ALTER TABLE discovery_cache ADD COLUMN username TEXT;
 "#;
 
+pub(crate) fn user_version(conn: &Connection) -> Result<i32, StorageError> {
+    Ok(conn.pragma_query_value(None, "user_version", |row| row.get(0))?)
+}
+
+/// Confirms a database already matches this build without writing migrations.
+pub(crate) fn require_current(conn: &Connection) -> Result<(), StorageError> {
+    let version = user_version(conn)?;
+    if version > SCHEMA_VERSION {
+        return Err(StorageError::UnsupportedSchemaVersion(version));
+    }
+    if version != SCHEMA_VERSION {
+        return Err(StorageError::OutdatedSchema {
+            found: version,
+            expected: SCHEMA_VERSION,
+        });
+    }
+    Ok(())
+}
+
 pub(crate) fn migrate(conn: &Connection) -> Result<(), StorageError> {
-    let mut version: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let mut version = user_version(conn)?;
     if version > SCHEMA_VERSION {
         return Err(StorageError::UnsupportedSchemaVersion(version));
     }

@@ -1047,6 +1047,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "farhop-cli"
+version = "0.1.0"
+dependencies = [
+ "dirs 7.0.0",
+ "farhop-core",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "farhop-core"
 version = "0.1.0"
 dependencies = [
