@@ -1,6 +1,6 @@
 [package]
 name = "farhop-cli"
-description = "Headless JSON CLI for reading and writing the Farhop SQLite inventory"
+description = "Headless JSON CLI for Farhop inventory, discovery, and connections"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
