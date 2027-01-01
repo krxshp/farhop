@@ -1,5 +1,6 @@
 //! Headless JSON CLI that reads and writes the same SQLite inventory as the desktop app.
 
+mod import_raycast;
 mod validate;
 
 use std::io::{Read, Write};
@@ -24,7 +25,7 @@ const DB_FILE: &str = "farhop.db";
 const SPLIT_RULES_FILE: &str = "split-rules.json";
 const RECENTS_LIMIT: usize = 50;
 
-const USAGE: &str = "Usage: farhop-cli <ping|list-devices|list-recents|upsert-device|delete-device|set-pinned|record-recent|remove-recent|clear-recents>";
+const USAGE: &str = "Usage: farhop-cli <ping|list-devices|list-recents|upsert-device|delete-device|set-pinned|record-recent|remove-recent|clear-recents|import-raycast>";
 const MAX_STDIN_BYTES: u64 = 1_048_576;
 
 /// Looks up an environment variable. Tests can inject a fake map.
@@ -103,6 +104,7 @@ fn dispatch<R: Read>(
         "record-recent" => record_recent_command(env, &read_stdin(stdin)?),
         "remove-recent" => remove_recent_command(env, &read_stdin(stdin)?),
         "clear-recents" => clear_recents_command(env, &read_stdin(stdin)?),
+        "import-raycast" => import_raycast_command(env, &read_stdin(stdin)?),
         other => Err(CliError::Message(format!(
             "unknown command '{other}'. {USAGE}"
         ))),
@@ -265,6 +267,15 @@ fn remove_recent_command(env: EnvLookup<'_>, stdin: &str) -> Result<String, CliE
         .remove_recent(&recent_id)
         .map_err(|err| CliError::Message(err.to_string()))?;
     to_json(&RemoveRecentResponse { removed })
+}
+
+fn import_raycast_command(env: EnvLookup<'_>, stdin: &str) -> Result<String, CliError> {
+    let dump = import_raycast::parse_dump(stdin).map_err(CliError::Message)?;
+    let data_dir = resolve_data_dir(env);
+    let storage = open_inventory_write(&data_dir)?;
+    let summary =
+        import_raycast::import_raycast(&storage, dump, now_ms()).map_err(CliError::Message)?;
+    to_json(&summary)
 }
 
 fn clear_recents_command(env: EnvLookup<'_>, stdin: &str) -> Result<String, CliError> {

@@ -20,6 +20,15 @@ use crate::model::{AppSettings, Device, DeviceSource, DiscoveryRecord, RecentLau
 pub use backup::{BackupPayload, ImportMode};
 pub use error::StorageError;
 
+/// Counts from an atomic inventory merge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MergeInventoryResult {
+    /// Incoming recents that replaced a missing or older stored launch.
+    pub recents_written: usize,
+    /// Incoming recents skipped because a stored launch was the same age or newer.
+    pub recents_kept: usize,
+}
+
 /// Local SQLite store for devices, recents, discovery cache, and settings.
 pub struct Storage {
     conn: Mutex<Connection>,
@@ -203,6 +212,36 @@ impl Storage {
         let settings = self.get_settings()?;
         let payload = backup::build_payload(devices, settings);
         Ok(serde_json::to_string_pretty(&payload)?)
+    }
+
+    /// Inserts new devices and records newer recents in one transaction.
+    ///
+    /// Existing recents stay in place when their `launched_at` is greater than
+    /// or equal to the incoming launch. Any failure rolls the whole merge back.
+    pub fn merge_saved_inventory(
+        &self,
+        devices_to_insert: &[Device],
+        recents: &[RecentLaunch],
+    ) -> Result<MergeInventoryResult, StorageError> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        for device in devices_to_insert {
+            devices::upsert_device(&tx, device)?;
+        }
+        let mut recents_written = 0usize;
+        let mut recents_kept = 0usize;
+        for recent in recents {
+            if recents::record_recent_if_newer(&tx, recent)? {
+                recents_written += 1;
+            } else {
+                recents_kept += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(MergeInventoryResult {
+            recents_written,
+            recents_kept,
+        })
     }
 
     /// Imports a versioned backup using merge or replace semantics.

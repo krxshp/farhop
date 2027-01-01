@@ -210,11 +210,44 @@ recents retention of the latest 50 launches:
 - `record-recent` accepts a recent launch object and returns the normalized record. A launch with the same protocol and `target_key` replaces the older row. Optional `payload_json` is a JSON string with launch fields such as `host`, `port`, `username`, and `query`.
 - `remove-recent` accepts `{"recent_id":"..."}` and returns `{"removed":true}` or `{"removed":false}`.
 - `clear-recents` accepts an empty body or `{}` and returns `{"ok":true}`.
+- `import-raycast` merges Remote Devices LocalStorage JSON and returns a summary.
+
+`import-raycast` reads one JSON object from stdin. Keys and values match a
+Remote Devices `LocalStorage.allItems()` dump. Saved devices use keys
+`device:<nickname>` and JSON string values with `protocol`, `pinned`, and the
+protocol target fields `host`, `port`, `username`, `rdpFile`, `rustdeskId`,
+`anydeskId`, `customUrl`, and `tag`. Recents use keys that start with `recent:`
+and JSON string values with `label`, `protocol`, `target`, `openedAt`, and the
+same optional launch fields. Parsed objects are also accepted in place of the
+JSON strings. Supported protocols are `rdp`, `ssh`, `vnc`, `rustdesk`,
+`anydesk`, and `url`. Other keys, including live SSH config and `.rdp` folder
+entries, are ignored. The command never opens or deletes Raycast storage.
+
+When a Farhop device already has the same normalized nickname, host, and
+protocol, the Farhop row is kept. Otherwise a nickname clash is saved as a
+unique `nickname-raycast` value, truncated to 40 characters when needed.
+Repeated imports keep the earlier Farhop or imported row. Recents use the
+Farhop payload format. An older imported launch does not replace a newer Farhop
+launch with the same protocol and target. The merge runs in one SQLite
+transaction. Invalid dumps fail with no inventory change. Stdout is:
+
+```json
+{
+  "ok": true,
+  "devices_imported": 1,
+  "devices_kept": 0,
+  "devices_renamed": 0,
+  "recents_imported": 1,
+  "recents_kept": 0,
+  "ignored_keys": 0
+}
+```
 
 The CLI uses the same `FARHOP_DATA_DIR` override as the desktop app. Read
 commands need an existing database. Write commands create or open the database
 the same way the desktop app does. The CLI rejects URLs with embedded credentials.
-Errors go to stderr with a nonzero exit code.
+Errors go to stderr with a nonzero exit code. Import errors omit LocalStorage
+values and recent keys, which can contain connection targets.
 
 ## Development
 

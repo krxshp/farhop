@@ -2,13 +2,43 @@
 
 use rusqlite::{params, Connection};
 
-use crate::model::RecentLaunch;
+use crate::model::{Protocol, RecentLaunch};
 
 use super::convert::{protocol_from_str, protocol_to_str};
 use super::error::StorageError;
 use super::normalize::ensure_id;
 
 const MAX_RECENTS: i64 = 50;
+
+pub(crate) fn launched_at_for_target(
+    conn: &Connection,
+    protocol: Protocol,
+    target_key: &str,
+) -> Result<Option<i64>, StorageError> {
+    let mut stmt = conn.prepare(
+        "SELECT launched_at FROM recent_launches WHERE protocol = ?1 AND target_key = ?2",
+    )?;
+    let mut rows = stmt.query(params![protocol_to_str(protocol), target_key])?;
+    match rows.next()? {
+        Some(row) => Ok(Some(row.get(0)?)),
+        None => Ok(None),
+    }
+}
+
+/// Records a launch only when it is newer than the stored row for the same target.
+/// Returns `true` when the incoming launch was written.
+pub(crate) fn record_recent_if_newer(
+    conn: &Connection,
+    recent: &RecentLaunch,
+) -> Result<bool, StorageError> {
+    if let Some(existing) = launched_at_for_target(conn, recent.protocol, &recent.target_key)? {
+        if existing >= recent.launched_at {
+            return Ok(false);
+        }
+    }
+    record_recent(conn, recent)?;
+    Ok(true)
+}
 
 pub(crate) fn record_recent(conn: &Connection, recent: &RecentLaunch) -> Result<(), StorageError> {
     if recent.target_key.trim().is_empty() {
