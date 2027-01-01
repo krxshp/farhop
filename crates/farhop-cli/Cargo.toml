@@ -1,6 +1,6 @@
 [package]
 name = "farhop-cli"
-description = "Headless JSON CLI for reading the Farhop SQLite inventory"
+description = "Headless JSON CLI for reading and writing the Farhop SQLite inventory"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,6 +16,4 @@ dirs = "7"
 farhop-core = { path = "../farhop-core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-
-[dev-dependencies]
 uuid = { version = "1", features = ["v4"] }
