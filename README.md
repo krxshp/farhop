@@ -188,18 +188,33 @@ That folder holds `farhop.db` and `rdp-cache/`. You can override the path
 with `FARHOP_DATA_DIR`. JSON backups never include keychain tokens or
 cached `.rdp` files.
 
-### Read inventory from the command line
+### Read and write inventory from the command line
 
 Build the companion CLI with `cargo build --release -p farhop-cli`.
 The binary is `target/release/farhop-cli` (`farhop-cli.exe` on Windows).
+
+Read commands write JSON to stdout and do not create the database:
 
 - `ping` returns a JSON object with the CLI and core versions.
 - `list-devices` returns a JSON array of saved and cached discovered devices, including hidden entries.
 - `list-recents` returns a JSON array of up to 50 recent launches.
 
-The list commands read the existing desktop database and use the same
-`FARHOP_DATA_DIR` override. Open the desktop app first to create or upgrade the
-database. Errors go to stderr with a nonzero exit code.
+Write commands read one JSON document from stdin and write JSON to stdout.
+They use the same validation and storage rules as the desktop app, including
+nickname uniqueness, endpoint host and protocol checks, generated IDs, and
+recents retention of the latest 50 launches:
+
+- `upsert-device` accepts a device object. Empty `id` values become UUIDs. The saved device is returned, with nicknames and tags normalized.
+- `delete-device` accepts `{"device_id":"..."}` and returns `{"deleted":true}` or `{"deleted":false}`.
+- `set-pinned` accepts `{"device_id":"...","pinned":true}` and returns `{"updated":true,"device_id":"...","pinned":true}`. Pinning a discovered device saves it first.
+- `record-recent` accepts a recent launch object and returns the normalized record. A launch with the same protocol and `target_key` replaces the older row. Optional `payload_json` is a JSON string with launch fields such as `host`, `port`, `username`, and `query`.
+- `remove-recent` accepts `{"recent_id":"..."}` and returns `{"removed":true}` or `{"removed":false}`.
+- `clear-recents` accepts an empty body or `{}` and returns `{"ok":true}`.
+
+The CLI uses the same `FARHOP_DATA_DIR` override as the desktop app. Read
+commands need an existing database. Write commands create or open the database
+the same way the desktop app does. The CLI rejects URLs with embedded credentials.
+Errors go to stderr with a nonzero exit code.
 
 ## Development
 
